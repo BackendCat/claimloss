@@ -10,9 +10,10 @@ claimloss --inventory cluster.json --prune rendered/before rendered/after
 
 ## What the folders may hold
 
-Files that end in `.yaml`, `.yml` or `.json`. A JSON file holds one object. The YAML reader is small and strict. It refuses anchors, tags, quoted text over several lines, and a key without a value, which Helm writes often. So send Helm's output through `kubectl kustomize`:
+Use `.yaml`, `.yml` or single-object `.json` files. YAML rejects anchors, tags, multiline quotes and keys without values. Pass Helm output through `kubectl kustomize`. Start beside `chart/`.
 
 ```sh
+mkdir -p ../rendered/after
 helm template web ./chart -n shop > all.yaml
 printf 'resources: [all.yaml]\n' > kustomization.yaml
 kubectl kustomize . > ../rendered/after/all.yaml
@@ -21,6 +22,7 @@ kubectl kustomize . > ../rendered/after/all.yaml
 A chart rendered with `helm template -n shop` can leave out `metadata.namespace`. If both folders use `shop` for such objects, run
 
 ```sh
+cd ..
 claimloss --inventory cluster.json -n shop --prune rendered/before rendered/after
 ```
 
