@@ -28,7 +28,7 @@ The suggested command checks the IDs (UIDs) of the volume and its bound claim an
 
 ## Install
 
-The proved build is for x86-64 Linux with AVX2.
+The proved build is for x86-64-v3 Linux.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 [Set `file`](docs/portable.md#download-and-check), run `gh auth login`, then
