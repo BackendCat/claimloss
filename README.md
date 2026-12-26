@@ -1,6 +1,8 @@
 # claimloss
 
-`kubectl delete namespace monitoring` doesn't say that a disk goes with it. Ask first: `kubectl claimloss namespace monitoring` names the volumes and snapshots that would go, and deletes nothing.
+`kubectl delete namespace monitoring` doesn't say that a disk goes with it. Ask first: `kubectl claimloss namespace monitoring` previews storage losses and deletes nothing.
+
+**Exit 0 covers only the losses listed below.** The preview assumes background deletion. A stale inventory, changes during the check or lost encryption keys can hide data loss. [Check the limits](#limits) first.
 
 [![proved build](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
@@ -22,7 +24,7 @@ Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. The disk goes too
   kubectl --context=example patch pv metrics-data --type=json -p='[...
 ```
 
-The printed command sets `Retain`. claimloss never runs it.
+The suggested command checks the IDs (UIDs) of the volume and its bound claim and sets the volume policy to `Retain`. claimloss never runs it.
 
 ## Install
 
@@ -34,7 +36,7 @@ Unproved means this build lacks Rattle's compiler proof.
 
 ### Proved build
 
-Python 3.10+. For live checks install kubectl.
+Python 3.10+. Live checks need kubectl. Expect status 2 for this example.
 
 <!-- script -->
 ```sh
@@ -60,9 +62,9 @@ kubectl claimloss --context staging -f folder/
 helm get manifest web -n shop | kubectl claimloss -n shop -f -
 ```
 
-Check the context and server first. All targets count together.
+Check the context and server. One call previews all its targets together.
 
-Stuck in `Terminating`? Check the claim, volume or namespace before forcing deletion. Standard error names blockers. While the claim exists, the printed command can still [save the disk](docs/terminating.md).
+Stuck in `Terminating`? Before forcing deletion, ask about the claim for the command that can still [save the disk](docs/terminating.md). Standard error names blockers.
 
 | Exit | Meaning |
 |---|---|
@@ -70,12 +72,12 @@ Stuck in `Terminating`? Check the claim, volume or namespace before forcing dele
 | 1 | A claim or snapshot goes, but no disk that is set to `Delete` |
 | 2 | A claim goes with a `Delete` disk |
 | 3 | Incomplete input or possible operator losses. Known losses are shown |
-| 4 | Only files in `emptyDir` volumes go |
+| 4 | Only `emptyDir` loss detected |
 | 64 | The command line is wrong |
 
-Only exit 0 continues past `&&` in `kubectl claimloss namespace shop && kubectl delete namespace shop`.
+Stop on any nonzero exit. Recheck just before deleting.
 
-For offline checks, run `KUBECONFIG=FILE inventory > cluster.json`, then use `--inventory cluster.json`. The file includes object names and omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
+For offline checks replace FILE with your kubeconfig path. Run `(umask 077 && set -o noclobber && KUBECONFIG=FILE ./inventory > cluster.json)`. On success use `--inventory cluster.json`. Keep the file private. It includes names and storage handles but omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
 
 ## What it knows
 
@@ -95,13 +97,13 @@ These can still take data after a 0:
 - Secrets. An encryption key can go while the encrypted disk stays.
 - Another volume that uses the same disk. It is named only for CSI volumes.
 
-It can also say too much: it names a claim that Helm keeps by `helm.sh/resource-policy: keep`, and `Delete` on a volume without a provisioner may delete nothing. It assumes background deletion, the default of kubectl. OpenShift is not tested.
+Helm may keep a flagged claim (`helm.sh/resource-policy: keep`). Without a provisioner, `Delete` may do nothing. Some drivers delete snapshots too. OpenShift is untested.
 
-A saved inventory with 5,000 claims, volumes and Pods each took 0.25 seconds and 44 MiB on Linux. All lists stay in memory.
+On Linux, 0.2.0 read 5,000 claims, volumes and Pods each in 0.25 seconds and 44 MiB. All lists stay in memory.
 
 ## What is proved
 
-Rattle checks proofs about the deletion rule. Proved: in the graph that it gets, the rule finds exactly the objects that go, and exit 0 needs finished lists and no claim among them. Reading the cluster, joining owners and printing are tested, not proved. We compared the answers with what Kubernetes 1.38 deleted in 300 random cases, and none differed. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
+Rattle checks that the rule finds exactly the deletions in the supplied graph. Exit 0 requires complete lists and no deleted claim. Tests cover reading the cluster, matching owners and printing. All 300 random cases matched Kubernetes 1.38 deletions. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
 
 ## Other tools
 
