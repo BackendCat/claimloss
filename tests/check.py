@@ -72,6 +72,30 @@ def item(raw, name):
 
 
 class Preview(unittest.TestCase):
+    def test_retention_matches_each_set_once(self):
+        raw = inventory()
+        def deleting(name):
+            return obj("StatefulSet", name, version="apps/v1",
+                       spec=dict(persistentVolumeClaimRetentionPolicy=dict(whenDeleted="Delete")))
+        short, long = deleting("db"), deleting("db-east")
+        raw[LIST].append(resources("statefulsets", long, short))
+        raw["expected"].append("apps/v1/statefulsets")
+        claim = item(raw, PVC)
+        claim["metadata"]["name"] = "data-db-east-db-0"
+        item(raw, PV)["spec"]["claimRef"] = ref(claim)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            for owners in ([], [ref(long)]):
+                claim["metadata"]["ownerReferences"] = owners
+                path.write_text(json.dumps(raw))
+                run = subprocess.run([PROGRAM, "--inventory", str(path), "ns/lab"],
+                                     capture_output=True, text=True, timeout=15)
+                self.assertEqual(run.returncode, 3)
+                warnings = [line.split("under ")[-1].split()[0] for line in run.stderr.splitlines()
+                            if "may still acquire an owner" in line]
+                self.assertEqual(warnings, ([] if owners else ["StatefulSet/lab/db-east"]) +
+                                 ["StatefulSet/lab/db"])
+
     def test_definition(self):
         raw = inventory()
         definition = obj("CustomResourceDefinition", "books.demo.dev", "", "apiextensions.k8s.io/v1",

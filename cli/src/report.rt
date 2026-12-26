@@ -50,6 +50,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
         }
     }
+    let pending = retention(objects, marks);
     let mut by_name = BTreeMap::new();
     let mut by_disk = BTreeMap::new();
     for (n, loss) in losses.iter().enumerate() {
@@ -118,8 +119,10 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
         if obj.is("", VOLUME) || obj.is(SNAP, CONTENT) {
             audit.gap(format!("{} itself goes. Check its storage separately.", obj.label()));
         }
-        if obj.is("apps", "StatefulSet") {
-            retention(obj, objects, audit);
+        if let Some(claims) = pending.get(&i) {
+            for &j in claims {
+                audit.gap(format!("{} may still acquire an owner under {} whenDeleted Delete.", objects[j].label(), obj.label()));
+            }
         }
         if let Some(Json::Array(holds)) = obj.meta.get("finalizers") {
             if holds.iter().any(|hold| !standard(hold)) {
@@ -440,23 +443,40 @@ fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: O
     }
 }
 
-fn retention(set: &Object<'_>, objects: &[Object<'_>], audit: &mut Audit) {
-    if nested(set, "persistentVolumeClaimRetentionPolicy", "whenDeleted") != DELETE {
-        return;
-    }
-    for obj in objects {
-        if !obj.is("", CLAIM) || obj.space != set.space {
-            continue;
+// A claim name can contain several "-set-" substrings. Test the lengths
+// in this namespace, including names with internal hyphens. Report by set
+// and then by claim, once per pair, in the original inventory order.
+fn retention(objects: &[Object<'_>], marks: &[bool]) -> BTreeMap<usize, Vec<usize>> {
+    let mut sets = BTreeMap::new();
+    for (i, set) in objects.iter().enumerate() {
+        if marks[i] && set.is("apps", "StatefulSet") &&
+            nested(set, "persistentVolumeClaimRetentionPolicy", "whenDeleted") == DELETE {
+            let sizes = sets.entry(set.space).or_insert_with(BTreeMap::new);
+            let names = sizes.entry(set.name.len()).or_insert_with(BTreeMap::new);
+            names.insert(set.name, i);
         }
-        let suffix = format!("-{}-", set.name);
-        if obj.name.contains(suffix.as_str()) {
-            let recorded = match obj.meta.get("ownerReferences") {
-                Some(Json::Array(refs)) => refs.iter().any(|owner| text(owner, "uid") == set.uid),
-                _ => false,
-            };
-            if !recorded {
-                audit.gap(format!("{} may still acquire an owner under {} whenDeleted Delete.", obj.label(), set.label()));
+    }
+    let mut pending = BTreeMap::new();
+    if sets.is_empty() { return pending; }
+    for (j, obj) in objects.iter().enumerate() {
+        if !obj.is("", CLAIM) { continue; }
+        let Some(sizes) = sets.get(obj.space) else { continue; };
+        for (start, _) in obj.name.match_indices('-') {
+            let rest = &obj.name[start + 1..];
+            for (&size, names) in sizes {
+                if size >= rest.len() { break; }
+                if rest.as_bytes()[size] != b'-' { continue; }
+                let Some(&i) = names.get(&rest[..size]) else { continue; };
+                let recorded = match obj.meta.get("ownerReferences") {
+                    Some(Json::Array(refs)) => refs.iter().any(|owner| text(owner, "uid") == objects[i].uid),
+                    _ => false,
+                };
+                if !recorded {
+                    let claims = pending.entry(i).or_insert_with(Vec::new);
+                    if claims.last() != Some(&j) { claims.push(j); }
+                }
             }
         }
     }
+    pending
 }
