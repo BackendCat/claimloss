@@ -1,0 +1,38 @@
+use super::{Row, affected, clear, closure};
+
+#[test]
+fn joint_roots() {
+    let mut rows: Vec<Row> = vec![
+        (true, vec![], vec![]),
+        (false, vec![], vec![]),
+        (false, vec![], vec![0]),
+        (false, vec![], vec![0, 1]),
+    ];
+    assert_eq!(affected(&[2, 3], &closure(&rows)), vec![2]);
+    rows[1].0 = true;
+    assert_eq!(affected(&[2, 3], &closure(&rows)), vec![2, 3]);
+}
+
+#[test]
+fn a_cycle_needs_a_seed() {
+    let mut rows: Vec<Row> = vec![
+        (false, vec![], vec![1]),
+        (false, vec![], vec![0]),
+        (false, vec![0], vec![]),
+    ];
+    assert_eq!(closure(&rows), vec![false, false, false]);
+    rows[1].0 = true;
+    assert_eq!(closure(&rows), vec![true, true, true]);
+}
+
+#[test]
+fn require_evidence() {
+    let ok = (true, true, true);
+    assert!(clear(&[ok], &[], false));
+    assert!(!clear(&[], &[], false));
+    assert!(!clear(&[ok], &[0], false));
+    assert!(!clear(&[ok], &[], true));
+    assert!(!clear(&[ok, (false, true, true)], &[], false));
+    assert!(!clear(&[ok, (true, false, true)], &[], false));
+    assert!(!clear(&[ok, (true, true, false)], &[], false));
+}

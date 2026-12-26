@@ -49,3 +49,9 @@ affected (i ∷ rest) marks =
 abbrev pub contains : ℕ → List ℕ → Bool
 contains i [] = false
 contains i (j ∷ rest) = eqb i j || contains i rest
+
+abbrev pub clear : List Evidence → List ℕ → Bool → Bool
+clear [] removed uncertain = false
+clear (e ∷ rest) [] false = complete (e ∷ rest)
+clear (e ∷ rest) [] true = false
+clear (e ∷ rest) (_ ∷ more) uncertain = false

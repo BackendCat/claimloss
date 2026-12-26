@@ -75,10 +75,11 @@ fn preview(path: &str, targets: &[String]) -> Checked<u8> {
     if !claims::complete(&audit.checks) || !audit.issues.is_empty() {
         return Ok(UNKNOWN);
     }
-    if code == 0 {
+    if claims::clear(&audit.checks, &removed, code != 0) {
         println!("Nothing is lost under the background claim rule.");
+        return Ok(0);
     }
-    Ok(code)
+    Ok(if code == 0 { UNKNOWN } else { code })
 }
 
 impl Audit {

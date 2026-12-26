@@ -1,4 +1,4 @@
-from Rattle.claims.specs use affected, contains
+from Rattle.claims.specs use affected, contains, clear
 from native.Bool use eqb
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
 from native.List use length, get_or
@@ -133,3 +133,18 @@ claims_exact rows indices i =
   (λ found. (grind (selection i indices (closure rows)),
     (exact rows i).0 (grind (selection i indices (closure rows)))),
    λ pair. grind (pair.0, (exact rows i).1 pair.1, selection i indices (closure rows)))
+
+pub clear_evidence : (checks : List Evidence) (removed : List ℕ) (uncertain : Bool) →
+  clear checks removed uncertain ≡ true →
+  (complete checks ≡ true) × (removed ≡ []) × (uncertain ≡ false) × (0 < length checks)
+clear_evidence [] removed uncertain h = absurd (false≢true h)
+clear_evidence (e ∷ rest) [] false h = (h, refl, refl, omega)
+clear_evidence (e ∷ rest) [] true h = absurd (false≢true h)
+clear_evidence (e ∷ rest) (x ∷ xs) uncertain h = absurd (false≢true h)
+
+pub clear_requires : (prefix : List Evidence) (e : Evidence) (rest : List Evidence)
+  (removed : List ℕ) (uncertain : Bool) →
+  clear (prefix ++ (e ∷ rest)) removed uncertain ≡ true →
+  (e.0 ≡ true) × (e.1 ≡ true) × (e.2 ≡ true)
+clear_requires prefix e rest removed uncertain h =
+  no_gap prefix e rest (clear_evidence (prefix ++ (e ∷ rest)) removed uncertain h).0

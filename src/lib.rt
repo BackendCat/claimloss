@@ -89,3 +89,15 @@ pub fn affected(claims: &[usize], marks: &[bool]) -> Vec<usize>
     }
     removed
 }
+
+pub fn clear(checks: &[Evidence], removed: &[usize], uncertain: bool) -> bool
+    ensures { result ≡ specs.clear checks.now removed.now uncertain }
+{
+    if checks.is_empty() || !removed.is_empty() || uncertain {
+        return false;
+    }
+    complete(checks)
+}
+
+#[cfg(test)]
+mod tests;
