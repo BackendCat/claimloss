@@ -1,0 +1,166 @@
+"""Check the installed binary and the projection with constructed API objects."""
+
+from pathlib import Path
+import copy
+import json
+import runpy
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+PROGRAM = sys.argv.pop(1)
+EXPORT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "inventory"))
+LIST = "lists"
+PVC = "persistentvolumeclaims"
+PV = "persistentvolumes"
+MAP = "configmaps"
+SHOTS = "volumesnapshots"
+CONTENTS = "volumesnapshotcontents"
+SNAP = "snapshot.storage.k8s.io/v1"
+
+
+def obj(kind, name, space="lab", version="v1", **fields):
+    meta = dict(name=name, uid=kind + "-" + name)
+    if space:
+        meta["namespace"] = space
+    return dict(apiVersion=version, kind=kind, metadata=meta, **fields)
+
+
+def ref(item):
+    return dict(kind=item["kind"], apiVersion=item["apiVersion"], **item["metadata"])
+
+
+def resources(name, *items):
+    item = items[0]
+    return dict(resource=name, kind=item["kind"], apiVersion=item["apiVersion"],
+                namespaced="namespace" in item["metadata"], count=str(len(items)),
+                metadata={"resourceVersion": "123", "continue": ""}, items=list(items))
+
+
+def inventory():
+    ns = obj("Namespace", "lab", "")
+    a, b = obj("ConfigMap", "a"), obj("ConfigMap", "b")
+    claims = []
+    volumes = []
+    for name, policy, parents in [("shared", "Retain", [a, b]), ("solo", "Delete", [a])]:
+        claim = obj("PersistentVolumeClaim", name, status=dict(phase="Bound"), spec=dict(volumeName=name))
+        spec = dict(persistentVolumeReclaimPolicy=policy, claimRef=ref(claim))
+        claim["metadata"]["ownerReferences"] = [ref(x) for x in parents]
+        volumes.append(obj("PersistentVolume", name, "", spec=spec, status=dict(phase="Bound")))
+        claims.append(claim)
+
+    shot = obj("VolumeSnapshot", "copy", version=SNAP, spec=dict(source=dict(persistentVolumeClaimName="solo")),
+               status=dict(boundVolumeSnapshotContentName="content", readyToUse=True))
+    content = obj("VolumeSnapshotContent", "content", "", SNAP,
+                  spec=dict(volumeSnapshotRef=ref(shot), deletionPolicy="Retain"))
+    lists = [resources("namespaces", ns), resources(MAP, a, b), resources(PVC, *claims),
+             resources(PV, *volumes), resources(SHOTS, shot), resources(CONTENTS, content)]
+    return dict(kind="ClaimInventory", apiVersion="claimloss/v1", errors=[], lists=lists,
+                expected=[entry["apiVersion"] + "/" + entry["resource"] for entry in lists])
+
+
+def page(raw, name):
+    return next(entry for entry in raw[LIST] if entry["resource"] == name)
+
+
+def item(raw, name):
+    return page(raw, name)["items"][-1]
+
+
+class Preview(unittest.TestCase):
+    def preview(self, raw, status, *targets):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(raw if isinstance(raw, str) else json.dumps(raw))
+            run = subprocess.run([PROGRAM, "-f", str(path), *targets], capture_output=True, text=True, timeout=15)
+        self.assertEqual(run.returncode, status, (run.stdout, run.stderr))
+        self.assertEqual("Nothing is lost" in run.stdout, status == 0)
+        return run.stdout
+
+    def test_roots(self):
+        for roots, status, claims in [
+            (["cm/lab/a"], 2, ["lab/solo"]),
+            (["cm/lab/b"], 0, []),
+            (["cm/lab/a", "cm/lab/b"], 2, ["lab/solo", "lab/shared"]),
+            (["namespace/lab"], 2, ["lab/solo", "lab/shared"]),
+            (["pvc/lab/shared"], 1, ["lab/shared"]),
+        ]:
+            with self.subTest(roots=roots):
+                out = self.preview(inventory(), status, *roots)
+                self.assertEqual([s.split()[1] for s in out.splitlines() if s.startswith("Claim ")], claims)
+                if not claims:
+                    self.assertEqual(len(out.splitlines()), 1)
+
+    def test_storage(self):
+        raw = inventory()
+        for volume in page(raw, PV)["items"]:
+            volume["spec"]["csi"] = dict(driver="fake", volumeHandle="same")
+        out = self.preview(raw, 2, "namespace/lab")
+        self.assertIn("content retained", out)
+        self.assertIn("Same CSI disk", out)
+        item(raw, CONTENTS)["spec"]["deletionPolicy"] = "Delete"
+        self.assertIn("snapshot deletion requested", self.preview(raw, 2, "namespace/lab"))
+        item(raw, PV)["spec"]["claimRef"]["uid"] = "replacement"
+        self.preview(raw, 3, "namespace/lab")
+
+    def test_incomplete(self):
+        for fault in [
+            lambda r: r[LIST].remove(page(r, PVC)),
+            lambda r: page(r, PVC)["metadata"].update({"continue": "more"}),
+            lambda r: page(r, MAP)["items"].pop(),
+            lambda r: item(r, PVC)["metadata"].pop("uid"),
+            lambda r: item(r, PVC)["metadata"]["ownerReferences"][0].pop("uid"),
+            lambda r: r["errors"].append("forbidden example.io"),
+            lambda r: page(r, PVC)["metadata"].pop("resourceVersion"),
+            lambda r: page(r, MAP)["metadata"].pop("continue"),
+            lambda r: item(r, PVC)["metadata"]["ownerReferences"][0].update(uid="lost"),
+            lambda r: item(r, PVC)["metadata"].update(uid=item(r, PV)["metadata"]["uid"]),
+        ]:
+            raw = inventory()
+            fault(raw)
+            self.preview(raw, 3, "cm/lab/b")
+        self.preview(json.dumps(inventory())[:-8], 3, "cm/lab/b")
+        self.preview(json.dumps(inventory()).replace('"errors":', '"errors": [], "errors":'), 3, "cm/lab/b")
+        self.preview(inventory(), 3, "cm/lab/typo")
+
+    def test_deep(self):
+        raw = inventory()
+        entries = page(raw, MAP)
+        parent = entries["items"][0]
+        for i in range(350):
+            child = obj("ConfigMap", f"link-{i}")
+            child["metadata"]["ownerReferences"] = [EXPORT["pick"](ref(parent), "kind apiVersion name uid")]
+            entries["items"].append(child)
+            parent = child
+        entries["count"] = str(len(entries["items"]))
+        item(raw, PVC)["metadata"]["ownerReferences"] = [EXPORT["pick"](ref(parent), "kind apiVersion name uid")]
+        self.assertIn("lab/solo", self.preview(raw, 2, "cm/lab/a"))
+
+
+class Projection(unittest.TestCase):
+    def test_metadata(self):
+        secret = obj("Secret", "example", data=dict(sample="CANARY"))
+        secret["metadata"].update(annotations=dict(example="CANARY"), managedFields=[dict(value="CANARY")])
+        pages = [
+            dict(kind="PartialObjectMetadataList", metadata={"resourceVersion": "10", "continue": "a/b"}, items=[secret]),
+            dict(kind="PartialObjectMetadataList", metadata={"resourceVersion": "10"}, items=None),
+        ]
+        calls = []
+
+        class Api:
+            def read(self, path, accept):
+                calls.append((path, accept))
+                return copy.deepcopy(pages[len(calls) - 1])
+
+        collected = EXPORT["collect"](Api(), ("v1", "secrets", "Secret", True), 1)
+        self.assertEqual(collected["count"], "1")
+        self.assertNotIn("CANARY", json.dumps(collected))
+        self.assertEqual(len(calls), 2)
+        self.assertIn("continue=a%2Fb", calls[1][0])
+        self.assertTrue(all("PartialObjectMetadataList" in accept for _, accept in calls))
+
+
+if __name__ == "__main__":
+    unittest.main()
