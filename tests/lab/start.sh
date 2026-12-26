@@ -40,6 +40,7 @@ start kube-controller-manager --kubeconfig="$KUBECONFIG" --authentication-kubeco
   --leader-elect=false --enable-hostpath-provisioner=true --root-ca-file=local.crt \
   --service-account-private-key-file=local.key --kube-api-qps=200 --kube-api-burst=400 \
   --controllers=clusterrole-aggregation,garbagecollector,namespace,persistentvolume-binder,pvc-protection,pv-protection,statefulset,ephemeral-volume,serviceaccount
+if [[ ${1:-} == --no-snapshots ]]; then exit 0; fi
 ./kubectl create -f volumesnapshotclasses.yaml -f volumesnapshotcontents.yaml -f volumesnapshots.yaml
 ./kubectl wait --for=condition=Established crd --all
 start snapshot-controller --kubeconfig="$KUBECONFIG" --leader-election=false
