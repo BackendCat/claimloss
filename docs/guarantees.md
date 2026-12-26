@@ -16,7 +16,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | In both `--prune` folders, only an explicit `-n` supplies a missing namespace for a namespaced kind. Cluster objects stay unqualified | tests | test_prune_namespace in [offline](../tests/check.py) and [live](../tests/live.py) checks |
 | The live command names context and server, asks kubectl for the targets, and hands on the exit status | tests | [live](../tests/live.py) |
 | It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
-| Pods that go name their `emptyDir` volumes. If nothing else goes, the exit is 4 | tests | test_scratch, test_pods, test_memory_empty_dir |
+| Names `emptyDir` losses for ten Pods and counts the rest. Alone these give 4 | tests | test_scratch, test_pods, test_memory_empty_dir |
 | An unknown group beside a kept claim can give 3 | tests | test_operator |
 | The patch checks the PV UID and its recorded claim UID. Policies can change | tests | test_advice, [recover](../tests/lab/recover.py) |
 | A role that can't list claims, Pods, snapshots or an owner that matters gets 3 | tests | test_scoped, test_scoped_storage_lists, [access](../tests/lab/access.py) |
