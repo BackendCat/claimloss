@@ -3,7 +3,7 @@ use document::Node;
 
 type Identity = (String, String, String, String);
 
-pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json, namespace: &str, explicit: &str) -> Checked<Vec<String>> {
+pub fn targets(args: &[String], objects: &[Object<'_>], paths: &graph::Paths, raw: &Json, namespace: &str, explicit: &str) -> Checked<Vec<String>> {
     let mut before = Vec::new();
     let mut after = Vec::new();
     let prune = args[0] == "--prune";
@@ -22,8 +22,8 @@ pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json, namespace: &
             let Some((kind, path)) = name.split_once('/') else { return Err(String::from(USAGE)); };
             if kind != "uid" && !path.contains('/') {
                 let local = format!("{}/{}/{}", kind, namespace, path);
-                if objects.iter().any(|obj| graph::matches_target(&local, obj)) {
-                    if objects.iter().any(|obj| graph::matches_target(name, obj)) {
+                if paths.matches(objects, &local).next().is_some() {
+                    if paths.matches(objects, name).next().is_some() {
                         return Err(format!("Ambiguous target {:?}. Use uid/UID.", name));
                     }
                     roots.push(local);

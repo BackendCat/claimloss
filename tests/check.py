@@ -86,6 +86,14 @@ class Preview(unittest.TestCase):
         book["metadata"]["finalizers"] = ["demo.dev/hold"]
         self.assertIn("lab/solo", self.preview(raw, 3, "crd/books.demo.dev"))
 
+    def test_several_names_and_one_uid(self):
+        raw = inventory()
+        uid = item(raw, PVC)["metadata"]["uid"]
+        out = self.preview(raw, 2, "pvc/lab/shared", "uid/" + uid, "cm/lab/b")
+        self.assertIn("lab/shared", out)
+        self.assertIn("lab/solo", out)
+        self.preview(raw, 3, "pvc/lab/shared", "pvc/lab/missing")
+
     def test_owner_scope(self):
         raw = inventory()
         spaces = page(raw, "namespaces")
