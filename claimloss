@@ -1,0 +1,94 @@
+#!/usr/bin/env -S python3 -I
+"""Collect once, then give the same inventory to the offline engine."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import resource
+import runpy
+import subprocess
+import sys
+
+HERE = Path(__file__).resolve().parent
+VERSION = "0.1.0"
+
+
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.print_usage(sys.stderr)
+        self.exit(64, f"claimloss: {message}\n")
+
+
+def arguments():
+    parser = Parser(prog="claimloss", allow_abbrev=False,
+                    description="Preview joint background deletion. Reads the current context unless --inventory is set.",
+                    epilog="0 clear, 1 affected, 2 disk deletion requested, 3 unknown, 64 usage.")
+    parser.add_argument("--version", action="version", version="claimloss " + VERSION)
+    parser.add_argument("--inventory", metavar="FILE", help="read an offline inventory")
+    parser.add_argument("-n", "--namespace", help="namespace for namespaced targets")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("-f", "--filename", help="preview removal of the objects in this YAML or JSON file")
+    mode.add_argument("--prune", nargs=2, metavar=("BEFORE", "AFTER"), help="compare rendered folders")
+    mode.add_argument("-l", "--selector", help="match labels on one namespaced kind (live only)")
+    parser.add_argument("targets", nargs="*", metavar="KIND/NAME")
+    words = sys.argv[1:]
+    if len(words) == 5 and words[0] == "-f" and words[2] == "--prune":
+        words[0] = "--inventory"
+    args = parser.parse_intermixed_args(words)
+
+    if args.filename and args.targets and args.inventory is None:
+        # The draft used -f INVENTORY followed by names.
+        args.inventory, args.filename = args.filename, None
+    if args.namespace is not None and not args.namespace:
+        parser.error("empty namespace")
+    if args.selector is not None:
+        if args.inventory is not None or not args.selector or len(args.targets) != 1 or "/" in args.targets[0]:
+            parser.error("use KIND -l SELECTOR in a live namespace")
+    elif args.prune or args.filename is not None:
+        if args.targets or args.filename == "":
+            parser.error("supply one manifest or a folder pair without extra targets")
+    elif not args.targets or any("/" not in name for name in args.targets):
+        parser.error("supply KIND/NAME, -f FILE or --prune BEFORE AFTER")
+    return args
+
+
+def main():
+    args = arguments()
+    engine = [HERE / "claimloss-core", "--inventory"]
+    targets = args.targets
+    if args.prune:
+        targets = ["--prune", *args.prune]
+    if args.filename:
+        targets = ["-f", args.filename]
+
+    if args.inventory is not None:
+        command = [*engine, args.inventory, args.namespace or "", *targets]
+        os.execv(command[0], command)
+
+    client = runpy.run_path(str(HERE / "inventory"))
+    context, server, default = client["current"]()
+    namespace = args.namespace or default
+    print(f"Context {context}  Server {server}  Namespace {namespace}", flush=True)
+    with client["connection"](context, server) as api:
+        raw = client["export"](api, request=args, namespace=namespace)
+        if args.selector:
+            targets = client["select"](api, raw, args.targets[0], args.selector, namespace)
+
+    # No directory entry to unlink, even on a fatal signal.
+    with os.fdopen(os.memfd_create("claimloss"), "w") as stream:
+        json.dump(raw, stream, separators=(",", ":"))
+        stream.flush()
+        fd = stream.fileno()
+        command = [*engine, f"/proc/self/fd/{fd}", namespace, *targets]
+        code = subprocess.run(command, pass_fds=(fd,)).returncode
+    return code if code >= 0 else 3
+
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Unknown. {error}", file=sys.stderr)
+        sys.exit(3)

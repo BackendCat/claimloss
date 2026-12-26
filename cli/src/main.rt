@@ -10,7 +10,7 @@ use claims::{Evidence, Row};
 use coilson::Json;
 use std::{env, fs};
 
-const USAGE: &str = "usage: claimloss -f inventory.json namespace/NAME | KIND/NAMESPACE/NAME | uid/UID ...\n       claimloss -f inventory.json --prune BEFORE AFTER";
+const USAGE: &str = "Run claimloss --help.";
 const CLAIM: &str = "PersistentVolumeClaim";
 const VOLUME: &str = "PersistentVolume";
 const SPACE: &str = "Namespace";
@@ -34,6 +34,9 @@ struct Object<'a> {
 }
 
 struct Audit {
+    scope: String,
+    denied: Vec<String>,
+    unresolved: Vec<String>,
     expected: usize,
     pages: Vec<Option<claims::Page>>,
     checks: Vec<Evidence>,
@@ -43,17 +46,12 @@ struct Audit {
 fn main() -> u8 {
     let Ok(args) = env::try_args() else { return 64; };
     let args: Vec<String> = args.skip(1).collect();
-    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
-        println!("{}", USAGE);
-        println!("Preview background deletion. 0 clear, 1 affected, 2 disk deletion requested, 3 unknown, 64 usage.");
-        return 64;
-    }
-    if args.len() < 3 || args[0] != "-f" {
+    if args.len() < 4 || args[0] != "--inventory" {
         eprintln!("{}", USAGE);
         return 64;
     }
 
-    match preview(&args[1], &args[2..]) {
+    match preview(&args[1], &args[2], &args[3..]) {
         Ok(code) => code,
         Err(problem) => {
             eprintln!("Unknown. {}", problem);
@@ -62,13 +60,22 @@ fn main() -> u8 {
     }
 }
 
-fn preview(path: &str, targets: &[String]) -> Checked<u8> {
+fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     let bytes = fs::read(path).map_err(|_| String::from("Cannot read inventory."))?;
     let raw = strict::strict(&bytes).ok_or_else(|| String::from("Invalid or duplicate JSON, or reader limit."))?;
-    let mut audit = Audit { expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new() };
+    let mut audit = Audit { scope: String::new(), denied: Vec::new(), unresolved: Vec::new(), expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new() };
     let objects = input::inventory(&raw, &mut audit)?;
-    let roots = prune::targets(targets, &objects, &raw)?;
-    let rows = graph::resolve(&objects, &roots, &mut audit)?;
+    let default = if !namespace.is_empty() {
+        namespace
+    } else if !audit.scope.is_empty() {
+        audit.scope.as_str()
+    } else if !text(&raw, "defaultNamespace").is_empty() {
+        text(&raw, "defaultNamespace")
+    } else {
+        "default"
+    };
+    let roots = prune::targets(targets, &objects, &raw, default)?;
+    let mut rows = graph::resolve(&objects, &roots, &mut audit)?;
     let marks = claims::closure(&rows);
     let mut indices = Vec::new();
     for (i, obj) in objects.iter().enumerate() {
@@ -76,8 +83,27 @@ fn preview(path: &str, targets: &[String]) -> Checked<u8> {
             indices.push(i);
         }
     }
+    if !audit.unresolved.is_empty() {
+        // Every unresolved edge points one past the visible rows.
+        rows.push((true, Vec::new(), Vec::new()));
+        let possible = claims::closure(&rows);
+        for (i, obj) in objects.iter().enumerate() {
+            if (obj.is("", CLAIM) || obj.is(SNAP, SHOT)) && marks[i] != possible[i] {
+                audit.gap(format!("An unseen owner can change the outcome for {}.", obj.label()));
+            }
+        }
+        rows.pop();
+    }
     let removed = claims::affected(&indices, &marks);
     let code = report::show(&objects, &rows, &marks, &removed, &mut audit);
+    if !audit.issues.is_empty() {
+        for detail in &audit.unresolved {
+            eprintln!("Unknown. {}", detail);
+        }
+        if !audit.denied.is_empty() {
+            eprintln!("Denied lists in this preview: {}.", audit.denied.join(", "));
+        }
+    }
     for issue in &audit.issues {
         eprintln!("Unknown. {}", issue);
     }

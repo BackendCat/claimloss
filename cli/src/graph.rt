@@ -21,7 +21,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
             let kind = spec.get("names").ok_or_else(|| String::from("Missing CRD names."))?;
             definitions.insert((String::from(group), String::from(required(kind, "kind")?)), i);
         }
-        if obj.meta.get("deletionTimestamp").is_some() {
+        if obj.meta.get("deletionTimestamp").is_some() && (audit.scope.is_empty() || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
             audit.gap(format!("{} already terminating.", obj.label()));
         }
         rows.push((false, Vec::new(), Vec::new()));
@@ -38,6 +38,9 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
             }
         }
         let index = found.ok_or_else(|| format!("Target {:?} missing.", target))?;
+        if !audit.scope.is_empty() && objects[index].space != audit.scope {
+            return Err(format!("{} needs a global inventory.", target));
+        }
         rows[index].0 = true;
     }
 
@@ -46,7 +49,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
         if !obj.space.is_empty() {
             if let Some(parent) = spaces.get(&String::from(obj.space)) {
                 row.1.push(*parent);
-            } else {
+            } else if audit.scope.is_empty() {
                 audit.gap(format!("Missing namespace {}.", obj.space));
             }
         }
@@ -59,7 +62,12 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
         for owner in owners {
             let uid = required(owner, "uid")?;
             let Some(&index) = uids.get(&String::from(uid)) else {
-                audit.gap(format!("Unresolved owner UID {} of {}.", uid, obj.label()));
+                let issue = format!("Unresolved owner UID {} of {}.", uid, obj.label());
+                if audit.scope.is_empty() {
+                    audit.gap(issue);
+                } else {
+                    audit.unresolved.push(issue);
+                }
                 row.2.push(objects.len());
                 continue;
             };
@@ -75,7 +83,12 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
                 }
                 continue;
             }
-            row.2.push(index);
+            if !audit.scope.is_empty() && parent.meta.get("deletionTimestamp").is_some() {
+                audit.unresolved.push(format!("Owner {} already terminating.", parent.label()));
+                row.2.push(objects.len());
+            } else {
+                row.2.push(index);
+            }
         }
         if !owners.is_empty() && row.2.is_empty() {
             row.0 = true;
@@ -84,17 +97,17 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
     Ok(rows)
 }
 
-fn matches_target(target: &str, obj: &Object<'_>) -> bool {
+pub fn matches_target(target: &str, obj: &Object<'_>) -> bool {
     if let Some(uid) = target.strip_prefix("uid/") {
         return uid == obj.uid;
     }
     let Some((kind, path)) = target.split_once('/') else { return false; };
     let same_kind = match kind {
-        "pvc" => obj.is("", CLAIM),
-        "pv" => obj.is("", VOLUME),
-        "ns" => obj.is("", SPACE),
-        "cm" => obj.is("", "ConfigMap"),
-        "crd" => obj.is(DEFINITION, CRD),
+        "pvc" | "persistentvolumeclaims" => obj.is("", CLAIM),
+        "pv" | "persistentvolumes" => obj.is("", VOLUME),
+        "ns" | "namespaces" => obj.is("", SPACE),
+        "cm" | "configmaps" => obj.is("", "ConfigMap"),
+        "crd" | "customresourcedefinitions" => obj.is(DEFINITION, CRD),
         _ => kind.eq_ignore_ascii_case(obj.kind),
     };
     if obj.space.is_empty() {

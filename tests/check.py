@@ -139,7 +139,7 @@ class Preview(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.json"
             path.write_text(raw if isinstance(raw, str) else json.dumps(raw))
-            run = subprocess.run([PROGRAM, "-f", str(path), *targets], capture_output=True, text=True, timeout=15)
+            run = subprocess.run([PROGRAM, "--inventory", str(path), *targets], capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, status, (run.stdout, run.stderr))
         self.assertEqual("Nothing is lost" in run.stdout, status == 0)
         return run.stdout
@@ -201,6 +201,47 @@ class Preview(unittest.TestCase):
         self.preview(json.dumps(inventory())[:-8], 3, "cm/lab/b")
         self.preview(json.dumps(inventory()).replace('"errors":', '"errors": [], "errors":'), 3, "cm/lab/b")
         self.preview(inventory(), 3, "cm/lab/typo")
+
+    def test_scoped(self):
+        raw = inventory()
+        raw.update(apiVersion="claimloss/v2", namespace="lab", unavailable=["v1/persistentvolumes"])
+        raw[LIST].remove(page(raw, PV))
+        self.preview(raw, 0, "cm/b")
+        self.assertIn("lab/solo", self.preview(raw, 3, "cm/a"))
+        self.preview(raw, 3, "ns/lab")
+
+        # Even a missing owner cannot remove a claim with a surviving co-owner.
+        hidden = obj("Secret", "hidden")
+        raw["unavailable"].append("v1/secrets")
+        raw["expected"].append("v1/secrets")
+        shared = page(raw, PVC)["items"][0]
+        shared["metadata"]["ownerReferences"].append(ref(hidden))
+        self.preview(raw, 0, "cm/b")
+        shared["metadata"]["ownerReferences"].pop(0)
+        self.preview(raw, 3, "cm/b")
+        shared["metadata"]["ownerReferences"] = [ref(page(raw, MAP)["items"][0])]
+        page(raw, MAP)["items"][0]["metadata"]["ownerReferences"] = [ref(hidden)]
+        self.preview(raw, 3, "cm/b")
+
+    def test_scoped_storage_lists(self):
+        for plural in (PVC, SHOTS):
+            raw = inventory()
+            missing = page(raw, plural)
+            raw[LIST].remove(missing)
+            raw.update(apiVersion="claimloss/v2", namespace="lab",
+                       unavailable=[missing["apiVersion"] + "/" + plural])
+            self.preview(raw, 3, "cm/b")
+
+    def test_manifest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            manifest = Path(folder) / "remove.yaml"
+            header = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: "
+            manifest.write_text(header + "a\n---\n" + header + "b\n")
+            args = ["-n", "lab", "-f", str(manifest)]
+            out = self.preview(inventory(), 2, *args)
+            self.assertIn("lab/shared", out)
+            manifest.write_text(header + "typo\n")
+            self.preview(inventory(), 3, *args)
 
     def test_deep(self):
         raw = inventory()

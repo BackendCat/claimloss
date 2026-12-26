@@ -16,8 +16,26 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         }
         return Ok(objects);
     }
-    if text(raw, "apiVersion") != "claimloss/v1" {
-        return Err(String::from("Unknown inventory version."));
+    match text(raw, "apiVersion") {
+        "claimloss/v1" => {}
+        "claimloss/v2" => {
+            let Some(Json::String(scope)) = raw.get("namespace") else {
+                return Err(String::from("Missing inventory scope."));
+            };
+            audit.scope = scope.clone();
+            for id in array(raw, "unavailable")? {
+                let Json::String(name) = id else { return Err(String::from("Bad denial.")); };
+                if scope.is_empty() || audit.denied.contains(name) {
+                    return Err(String::from("Unexpected list denial."));
+                }
+                if name == "v1/persistentvolumeclaims" || (name.starts_with("snapshot.storage.k8s.io/") &&
+                    name.ends_with("/volumesnapshots")) {
+                    audit.gap(format!("Cannot list {} in {}.", name, scope));
+                }
+                audit.denied.push(name.clone());
+            }
+        }
+        _ => return Err(String::from("Unknown inventory version.")),
     }
     let errors = array(raw, "errors")?;
     for error in errors {
@@ -34,14 +52,20 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         }
         pending.push(name.as_str());
     }
-    audit.expected = pending.len();
-    for _ in &pending {
-        audit.pages.push(None);
-    }
     for name in CORE {
         if !pending.contains(&name) {
             audit.gap(format!("Discovery lacks {}.", name));
         }
+    }
+    for id in &audit.denied {
+        let Some(pos) = pending.iter().position(|name| *name == id.as_str()) else {
+            return Err(String::from("Denial outside discovery."));
+        };
+        pending.remove(pos);
+    }
+    audit.expected = pending.len();
+    for _ in &pending {
+        audit.pages.push(None);
     }
     for list in lists {
         let version = required(list, "apiVersion")?;
@@ -83,6 +107,9 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
             let obj = object(item)?;
             if obj.kind != kind || text(item, "apiVersion") != version || *scoped == obj.space.is_empty() {
                 return Err(format!("Object disagrees with {}.", id));
+            }
+            if !audit.scope.is_empty() && *scoped && obj.space != audit.scope {
+                return Err(format!("{} outside inventory scope.", obj.label()));
             }
             lengths.push(obj.uid.len());
             for owner in array(obj.meta, "ownerReferences")? {
