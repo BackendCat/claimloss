@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Looking for a repeated name in a JSON object takes time in proportion to its size. 100,000 names in one object, 930 KB, took 7 seconds.
+
 ## 0.2.1 - 2026-12-26
 
 - Add optional unproved archives for Apple silicon, Intel Macs, ARM64 Linux

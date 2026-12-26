@@ -181,6 +181,17 @@ class Preview(unittest.TestCase):
         self.err = run.stderr
         return run.stdout
 
+    def test_many_names_in_an_object(self):
+        """Anybody who may write a ConfigMap fills it with names. A search from the first one each time takes half a minute."""
+        raw = inventory()
+        names = {f"{i:x}": "" for i in range(200000)}
+        item(raw, MAP)["data"] = names
+        self.preview(raw, 2, "pvc/lab/solo")
+        text = json.dumps(raw)
+        for repeated in "0", "8000", "30d3f":
+            self.preview(text.replace('"30d3f": ""', f'"30d3f": "", "{repeated}": ""'), 3, "pvc/lab/solo")
+            self.assertIn("duplicate JSON", self.err)
+
     def test_terminating_volume(self):
         raw = inventory()
         meta = item(raw, PV)["metadata"]
