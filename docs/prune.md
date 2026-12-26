@@ -18,6 +18,14 @@ printf 'resources: [all.yaml]\n' > kustomization.yaml
 kubectl kustomize . > ../rendered/after/all.yaml
 ```
 
+[`helm template -n shop`](https://github.com/helm/helm/blob/v3.19.2/pkg/action/install.go#L277-L298) sets `.Release.Namespace`. [Helm prints the rendered manifests](https://github.com/helm/helm/blob/v3.19.2/cmd/helm/template.go#L97-L100), so a chart can leave out `metadata.namespace`. If both folders use `shop` for such objects, run
+
+```sh
+claimloss --inventory cluster.json -n shop --prune rendered/before rendered/after
+```
+
+This fills in missing namespaces in both folders for namespaced kinds only. Without `-n`, a missing namespace gives exit 3 even if the inventory has a default. An explicit namespace in `before` must agree with `-n`. An object in another namespace in `after` is a different object. For several namespaces, render each one explicitly and omit `-n`.
+
 Of 13 well-known charts, 9 could be read after that and 4 not. What it can't read gives exit 3, never 0. The same reader serves `-f` together with `--inventory`. Without `--inventory`, kubectl reads the files of `-f`, and this limit is gone.
 
 A symbolic link, another kind of file, an object twice, an empty `before` or a removed object that the cluster doesn't have gives 3 too.

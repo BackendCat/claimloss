@@ -1,5 +1,9 @@
 # Changes
 
+## 0.3.1 - 2026-12-26
+
+- Apply `-n` to missing namespaces in both folders of `--prune`. A manifest without a namespace used to give exit 3 even with `-n`. Without it, the error now says which field is missing.
+
 ## 0.3.0 - 2026-12-26
 
 - `--inventory FILE --max-age SECONDS` gives exit 3 if collection began too

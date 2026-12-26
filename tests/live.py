@@ -88,6 +88,16 @@ class Live(unittest.TestCase):
         self.assertTrue(run.stdout.startswith("Context lab  Server https://127.0.0.1:1  Default namespace "), run)
         return run
 
+    def test_prune_namespace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            before, after = Path(folder, "before"), Path(folder, "after")
+            before.mkdir()
+            after.mkdir()
+            (before / "claim.json").write_text(json.dumps(obj("PersistentVolumeClaim", "solo", "")))
+            run = self.run_live(inventory(), ["-n", "lab", "--prune", str(before), str(after)])
+            self.assertEqual(run.returncode, 2, run)
+            self.assertIn("lab/solo", run.stdout)
+
     def test_statuses(self):
         raw = inventory()
         a, b = page(raw, MAP)["items"]

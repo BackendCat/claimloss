@@ -138,6 +138,32 @@ class Preview(unittest.TestCase):
         self.assertIn("lab/shared", self.preview(raw, 2, "cm/lab/a"))
         self.assertNotIn("lab/solo", self.preview(raw, 1, "pvc/lab/shared"))
 
+    def test_prune_namespace(self):
+        raw = inventory()
+        raw["defaultNamespace"] = "lab"
+        with tempfile.TemporaryDirectory() as folder:
+            before, after = Path(folder, "before"), Path(folder, "after")
+            before.mkdir()
+            after.mkdir()
+            claim = before / "claim.yaml"
+            claim.write_text("apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata:\n  name: solo\n")
+            args = ["--prune", str(before), str(after)]
+            self.assertIn("lab/solo", self.preview(raw, 2, "-n", "lab", *args))
+            self.preview(raw, 3, *args)
+            self.assertIn("-n", self.err)
+            saved = after / "claim.json"
+            saved.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+            self.preview(raw, 0, "--namespace", "lab", *args)
+            claim.write_text(claim.read_text() + "  namespace: lab\n")
+            saved.write_text(json.dumps(obj("PersistentVolumeClaim", "solo", "")))
+            self.preview(raw, 0, "-n", "lab", *args)
+            self.preview(raw, 3, "-n", "other", *args)
+            self.assertIn("disagrees", self.err)
+            self.preview(raw, 3, *args)
+            saved.write_text(json.dumps(obj("Namespace", "lab", "")))
+            claim.write_text("apiVersion: v1\nkind: Namespace\nmetadata:\n  name: lab\n")
+            self.preview(raw, 0, "-n", "lab", *args)
+
     def test_prune(self):
         with tempfile.TemporaryDirectory() as folder:
             old = Path(folder) / "before"

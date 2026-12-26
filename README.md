@@ -32,7 +32,7 @@ The proved build is for x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 [Set `file`](docs/portable.md#download-and-check) for these downloads and run
-`gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.3.0 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.3.1 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
 
 ### Proved build
 
@@ -40,10 +40,10 @@ Python 3.10+. Live checks need kubectl. Expect status 2 for this example.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.3.0/claimloss-0.3.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c claimloss-0.3.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xf claimloss-0.3.0-linux-x86_64.tar.gz &&
-  cd claimloss-0.3.0-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.3.1/claimloss-0.3.1-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.3.1-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.3.1-linux-x86_64.tar.gz &&
+  cd claimloss-0.3.1-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
@@ -77,7 +77,7 @@ Stuck in `Terminating`? Before forcing deletion, ask about the claim for the com
 
 Stop on any nonzero exit. Recheck just before deleting.
 
-Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders for Flux, Argo CD or CI.
+Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders. Use `-n NAME` for omitted namespaces.
 
 ## What it knows
 

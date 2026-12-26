@@ -19,8 +19,9 @@ pub fn targets(args: &[String], objects: &[Object<'_>], paths: &graph::Paths, ra
             return Err(String::from(USAGE));
         }
         eprintln!("Preview ignores Flux prune: disabled and Argo CD Prune=false or Prune=confirm. Compare tracked deletions.");
-        visit(&args[1], 0, raw, &mut before, "")?;
-        visit(&args[2], 0, raw, &mut after, "")?;
+        // A rendered folder need not belong to the current context or inventory namespace.
+        visit(&args[1], 0, raw, &mut before, explicit)?;
+        visit(&args[2], 0, raw, &mut after, explicit)?;
     } else if args[0] == "-f" && args.len() == 2 {
         visit(&args[1], 1, raw, &mut before, namespace)?;
     } else {
@@ -165,6 +166,9 @@ fn identity(version: &str, kind: &str, space: &str, name: &str, raw: &Json, name
             }
             if let Some(Json::Bool(scoped)) = list.get("namespaced") {
                 let space = if *scoped && space.is_empty() { namespace } else { space };
+                if *scoped && space.is_empty() {
+                    return Err(format!("Missing namespace for {}/{}. Set metadata.namespace or pass -n.", kind, name));
+                }
                 if *scoped != space.is_empty() {
                     return Ok((String::from(group_name), String::from(kind), String::from(space), String::from(name)));
                 }
