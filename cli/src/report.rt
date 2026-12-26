@@ -199,7 +199,7 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
                     severity = 2;
                     format!("The disk goes too: PV {} has reclaim policy Delete.", name)
                 }
-                RETAIN => format!("The disk stays: PV {} has reclaim policy Retain. To use it again, make a like claim with this volumeName and point claimRef of the PV at it.", name),
+                RETAIN => format!("The disk stays: PV {} has reclaim policy Retain. To use it again, make a claim of the same size and class with this volumeName, then point claimRef of the PV at it.", name),
                 _ => {
                     unknown = true;
                     audit.gap(format!("Check the reclaim policy on PV {}.", name));

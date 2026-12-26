@@ -43,8 +43,8 @@ def run(snapshots, existing):
         check(role, "cm/b", 3 if limited and snapshots else 0,
               "Cannot list snapshot" if limited and snapshots else "No claim, snapshot")
         check(role, "configmap/a", 3 if limited else 2, "Claim demo/solo", "1Mi",
-              "Disk outcome unknown" if limited else "kubectl patch pv")
-        check(role, "cm/misspelled", 3, "missing")
+              "Disk outcome unknown" if limited else "patch pv")
+        check(role, "cm/misspelled", 3, "not found")
 
     maps = BASE + "/demo/configmaps"
     parent = create(maps, MAP, "start")

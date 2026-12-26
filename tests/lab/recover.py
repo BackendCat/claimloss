@@ -16,9 +16,9 @@ def recover():
     preview = subprocess.run(["./kubectl", "claimloss", "-n", "demo", "pvc/trial"],
                              capture_output=True, text=True, timeout=30)
     assert preview.returncode == 2, preview
-    line, = [s for s in preview.stdout.splitlines() if s.startswith("  kubectl patch ")]
+    line, = [s for s in preview.stdout.splitlines() if s.startswith("  kubectl ") and " patch " in s]
     command = shlex.split(line)
-    assert command[:5] == ["kubectl", "patch", "pv", name, "--type=json"]
+    assert command[:6] == ["kubectl", "--context=lab", "patch", "pv", name, "--type=json"]
     assert source["metadata"]["uid"] in command[-1]
     subprocess.run(command, check=True, timeout=15)
     volume = api("GET", VOLUMES + "/" + name)

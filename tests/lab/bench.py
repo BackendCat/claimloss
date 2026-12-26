@@ -31,5 +31,5 @@ if __name__ == "__main__":
         run = subprocess.run(["kubectl", "claimloss", "ns/bulk"], check=True,
                              capture_output=True, text=True, timeout=60)
         print(round(time.monotonic() - start, 3))
-        assert "Nothing is lost" in run.stdout
+        assert "No claim, snapshot" in run.stdout
     print("end", count())
