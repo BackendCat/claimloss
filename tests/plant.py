@@ -1,0 +1,32 @@
+"""Write exactly one mutant to a clean scratch copy. See CONTRIBUTING.md."""
+
+from pathlib import Path
+import sys
+
+CORE = "src/lib.rt"
+FAULTS = [
+    (CORE, "row.0 ||", "false ||"),
+    (CORE, "|| any_gone(", "|| !any_gone("),
+    (CORE, "if !marked(marks, owner)", "if marked(marks, owner)"),
+    (CORE, "if marked(marks, claim)", "if !marked(marks, claim)"),
+    (CORE, "page.1 == 0", "page.1 != 0"),
+    (CORE, "if !covered(expected, pages)", "if covered(expected, pages)"),
+    ("inventory", 'self.request("GET"', 'self.request("POST"'),
+    ("inventory", '"namespace name uid deletionTimestamp finalizers"',
+                  '"namespace name uid deletionTimestamp finalizers annotations"'),
+    ("cli/src/main.rt", "rows.push((true,", "rows.push((false,"),
+    ("cli/src/report.rt", 'text(reference, "uid") == obj.uid &&', ""),
+    ("cli/src/prune.rt", "if after.contains(&id)", "if !after.contains(&id)"),
+    ("cli/src/main.rt", "const UNKNOWN: u8 = 3;", "const UNKNOWN: u8 = 0;"),
+]
+
+if __name__ == "__main__":
+    root = Path(sys.argv[1]).resolve()
+    if root == Path(__file__).resolve().parents[1] or (root / ".git").exists():
+        sys.exit("Use a separate git archive, never a checkout.")
+    path, old, new = FAULTS[int(sys.argv[2]) - 1]
+    file = root / path
+    body = file.read_text()
+    assert body.count(old) == 1
+    file.write_text(body.replace(old, new))
+    print(path, old, "->", new)
