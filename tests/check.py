@@ -194,9 +194,13 @@ class Preview(unittest.TestCase):
             self.assertIn("Protection", self.err)
             self.assertIn("pv-protection", self.err)
             self.assertIn("claimRef lab/solo", self.err)
-            self.assertIn("policy Delete", self.err)
+            self.assertIn("the disk can go: reclaim policy Delete", self.err)
         self.preview(raw, 0, "cm/lab/b")
         self.assertNotIn("Protection", self.err)
+        item(raw, PV)["spec"]["persistentVolumeReclaimPolicy"] = "Retain"
+        self.preview(raw, 3, "pv/solo")
+        self.assertIn("the disk stays: reclaim policy Retain", self.err)
+        self.assertNotIn("Ask about the claim", self.err)
 
     def test_terminating_claim(self):
         raw = inventory()
@@ -207,7 +211,7 @@ class Preview(unittest.TestCase):
         meta["deletionTimestamp"] = "now"
         out = self.preview(raw, 3, "ns/lab")
         self.assertIn("Pod/lab/writer", out)
-        self.assertIn("Pod use", self.err)
+        self.assertIn("even a finished one", self.err)
         self.assertIn("pvc-protection", self.err)
         self.preview(raw, 0, "cm/lab/b")
         self.assertNotIn("Protection", self.err)
@@ -221,7 +225,7 @@ class Preview(unittest.TestCase):
         self.assertIn("status.conditions", self.err)
         self.assertIn(hold, self.err)
         self.assertNotIn("bad\nname", self.err)
-        self.assertNotIn("Pod use", self.err)
+        self.assertNotIn("a finished one", self.err)
         self.assertNotIn("status.conditions", self.preview(raw, 3, "pvc/lab/solo"))
         self.assertNotIn("status.conditions", self.err)
 

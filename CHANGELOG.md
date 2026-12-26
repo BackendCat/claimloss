@@ -2,8 +2,10 @@
 
 ## 0.2.0
 
-- When deletion has started, show storage finalizers on stderr. Check Pod use, the PV claim reference and reclaim policy, or namespace conditions. Works with saved inventories too. No changes to stdout, exit codes or inventory format.
-- Compare two independent release builds in parallel with the package checks. Attest both archives and the Krew manifest.
+- If a claim, volume or namespace is already terminating, notes on standard error say what holds it and what goes when that ends. This works with saved inventories too. Standard output, exit codes and the inventory format stay the same.
+- Large clusters: 5,000 claims take 0.3 seconds instead of 11.
+- If the answer cannot be written, for example to a full disk, the exit status is 3. It was a crash before.
+- The Krew manifest is signed too.
 
 ## 0.1.0
 

@@ -56,9 +56,7 @@ helm get manifest web -n shop | kubectl claimloss -n shop -f -
 
 Check the context and server first. All targets count together.
 
-Deletion already started? Try `kubectl claimloss pv/data` or
-`kubectl claimloss ns/shop`. Check stderr for storage finalizers,
-Pod use and bindings. [A delay need not mean a deadlock](docs/terminating.md).
+A delete hangs in `Terminating`? Ask about the same claim, volume or namespace before you force it. Notes on standard error say what holds it. As long as the claim is there, the printed command can still keep the disk. [What to do then](docs/terminating.md).
 
 | Exit | Meaning |
 |---|---|

@@ -134,7 +134,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
     if code == 0 && files { SCRATCH } else { code }
 }
 
-// Describe evidence, not the reason a controller has yet to finish.
+// What holds the object, and what its end would take along. Whether a controller is stuck is not visible here.
 fn protection(obj: &Object<'_>) {
     if !obj.terminating() {
         return;
@@ -150,7 +150,7 @@ fn protection(obj: &Object<'_>) {
     for hold in holds {
         let Json::String(name) = hold else { continue; };
         if obj.is("", CLAIM) && name == "kubernetes.io/pvc-protection" {
-            eprintln!("Protection on {}: {}. Check Pod use before removal. A reference alone does not prove use.", obj.label(), name);
+            eprintln!("Protection on {}: {}. A Pod that names it and has a node holds it, even a finished one. When the last such Pod goes, the claim goes.", obj.label(), name);
         } else if obj.is("", VOLUME) && name == "kubernetes.io/pv-protection" {
             let mut link = String::new();
             if let Some(spec) = obj.raw.get("spec") {
@@ -162,12 +162,12 @@ fn protection(obj: &Object<'_>) {
                     }
                 }
             }
-            eprintln!("Protection on {}: {}. A binding can delay removal.{} Check reclaim policy {} before releasing it.",
-                obj.label(), name, link, match obj.field("spec", POLICY) {
-                    RETAIN => RETAIN,
-                    DELETE => DELETE,
-                    _ => "(unknown)",
-                });
+            let next = match obj.field("spec", POLICY) {
+                DELETE => "When the claim goes, the disk can go: reclaim policy Delete. Ask about the claim for a command that keeps it.",
+                RETAIN => "When the claim goes, this PV goes and the disk stays: reclaim policy Retain.",
+                _ => "Check its reclaim policy first.",
+            };
+            eprintln!("Protection on {}: {}. It holds the PV while a claim is bound.{} {}", obj.label(), name, link, next);
         } else {
             eprintln!("Finalizer on {}: {:?}. Check its controller before forcing removal.", obj.label(), name);
         }
