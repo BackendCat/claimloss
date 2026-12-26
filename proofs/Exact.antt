@@ -1,0 +1,119 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from native.List use length, get_or
+from std.Bool use Bool, false, true, false≢true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌∷◌, ◌++◌
+from std.Path use ◌≡◌, refl, sym, ap
+from std.Logic use ◌⊎◌, inl, inr, ◌↔◌
+from Rattle.claims.specs use
+  Row, Marks, any_gone, all_gone, lost, fires, step, run, closure, complete, Evidence
+
+abbrev pub Gone : Marks → ℕ → Type 0
+Gone marks i = get_or marks i false ≡ true
+
+abbrev pub Below : Marks → Marks → Type 0
+Below a b = (i : ℕ) → Gone a i → Gone b i
+
+abbrev pub Closed : List Row → Marks → Type 0
+Closed rows marks = Below (step rows marks) marks
+
+abbrev Implies : Bool → Bool → Type 0
+Implies x y = x ≡ true → y ≡ true
+
+both : (x y u v : Bool) → Implies x u → Implies y v → Implies (x && y) (u && v)
+both x y u v p q h = grind
+
+either : (x y u v : Bool) → Implies x u → Implies y v → Implies (x || y) (u || v)
+either x y u v p q h = grind
+
+mod _ (a b : Marks) (le : Below a b) where
+  enclosing : (xs : List ℕ) → Implies (any_gone xs a) (any_gone xs b)
+  enclosing [] = λ h. h
+  enclosing (x ∷ xs) = either _ _ _ _ (le x) (enclosing xs)
+
+  owners : (xs : List ℕ) → Implies (all_gone xs a) (all_gone xs b)
+  owners [] = λ h. h
+  owners (x ∷ xs) = both _ _ _ _ (le x) (owners xs)
+
+  last_owner : (xs : List ℕ) → Implies (lost xs a) (lost xs b)
+  last_owner [] = λ h. h
+  last_owner (x ∷ xs) = owners (x ∷ xs)
+
+  trigger : (r : Row) → Implies (fires r a) (fires r b)
+  trigger r = either _ _ _ _ (either r.0 _ r.0 _ (λ h. h) (enclosing r.1)) (last_owner r.2)
+
+  advance : (rows : List Row) → Below (step rows a) (step rows b)
+  advance [] i = λ h. h
+  advance (r ∷ rows) zero = trigger r
+  advance (r ∷ rows) (suc i) = advance rows i
+
+bottom : (a : Marks) → Below [] a
+bottom a i h = absurd (false≢true h)
+
+bounded : (rows fuel : List Row) (a b : Marks) → Closed rows b → Below a b → Below (run rows fuel a) b
+bounded rows [] a b closed le = le
+bounded rows (_ ∷ rest) a b closed le =
+  bounded rows rest (step rows a) b closed (λ i h. closed i (advance a b le rows i h))
+
+-- A strict round consumes at least one previously clear bit.
+abbrev left : Marks → ℕ
+left [] = 0
+left (true ∷ xs) = left xs
+left (false ∷ xs) = suc (left xs)
+
+room : (xs : Marks) → left xs ≤ length xs
+room [] = omega
+room (true ∷ xs) = omega (room xs)
+room (false ∷ xs) = omega (room xs)
+
+width : (rows : List Row) (a : Marks) → length (step rows a) ≡ length rows
+width [] a = refl
+width (r ∷ rows) a = ap suc (width rows a)
+
+abbrev Progress : Marks → Marks → Type 0
+Progress a b = (a ≡ b) ⊎ (left b < left a)
+
+progress : (a b : Marks) → length a ≡ length b → Below a b → Progress a b
+progress [] [] len le = inl refl
+progress [] (_ ∷ ys) len le = absurd omega
+progress (_ ∷ xs) [] len le = absurd omega
+progress (true ∷ xs) (false ∷ ys) len le = absurd (false≢true (le 0 refl))
+progress (true ∷ xs) (true ∷ ys) len le =
+  elim (progress xs ys omega (λ i. le (suc i))) [
+    inl eq ↦ inl (ap (λ t. true ∷ t) eq) | inr lt ↦ inr lt ]
+progress (false ∷ xs) (false ∷ ys) len le =
+  elim (progress xs ys omega (λ i. le (suc i))) [
+    inl eq ↦ inl (ap (λ t. false ∷ t) eq) | inr lt ↦ inr omega ]
+progress (false ∷ xs) (true ∷ ys) len le =
+  elim (progress xs ys omega (λ i. le (suc i))) [
+    inl eq ↦ inr (omega (ap left eq)) | inr lt ↦ inr omega ]
+
+settled : (rows fuel : List Row) (a : Marks) → length a ≡ length rows →
+  Below a (step rows a) → left a ≤ length fuel → step rows (run rows fuel a) ≡ run rows fuel a
+settled rows [] a len le enough =
+  elim (progress a (step rows a) (omega (width rows a)) le) [
+    inl eq ↦ sym eq | inr lt ↦ absurd omega ]
+settled rows (_ ∷ rest) a len le enough =
+  elim (progress a (step rows a) (omega (width rows a)) le) [
+    inl eq ↦ grind (still rows rest a eq) |
+    inr lt ↦ settled rows rest (step rows a) (width rows a) (advance a (step rows a) le rows) omega ]
+  where
+    still : (rs fuel : List Row) (x : Marks) → x ≡ step rs x → run rs fuel x ≡ x
+    still rs [] x eq = refl
+    still rs (_ ∷ more) x eq = rw (← eq) (still rs more x eq)
+
+pub fixed : (rows : List Row) → step rows (closure rows) ≡ closure rows
+fixed rows = settled rows rows (step rows []) (width rows [])
+  (advance [] (step rows []) (bottom _) rows) (omega (room (step rows []), width rows []))
+
+-- Membership in every set closed under direct, enclosure and last-owner rules.
+pub exact : (rows : List Row) (i : ℕ) →
+  Gone (closure rows) i ↔ ((b : Marks) → Closed rows b → Gone b i)
+exact rows i =
+  (λ h b closed. bounded rows rows (step rows []) b closed
+    (λ j e. closed j (advance [] b (bottom b) rows j e)) i h,
+   λ h. h (closure rows) (λ j e. rw (fixed rows) at e))
+
+pub no_gap : (prefix : List Evidence) (e : Evidence) (rest : List Evidence) →
+  complete (prefix ++ (e ∷ rest)) ≡ true → (e.0 ≡ true) × (e.1 ≡ true) × (e.2 ≡ true)
+no_gap [] e rest h = grind
+no_gap (x ∷ xs) e rest h = no_gap xs e rest (grind)
