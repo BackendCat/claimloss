@@ -85,7 +85,7 @@ Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) 
 - **Reclaim policy.** It reads the volume and checks that volume and claim name each other.
 - **Snapshots.** It names those that go, and the `deletionPolicy` of their content.
 - **Rights.** If you can't list something that matters, the answer is 3.
-- **Operators.** If a custom resource goes and a claim beside it stays, the answer is 3. Operators can delete claims without any mark on them.
+- **Operators.** Deleting an unrecognised resource beside a retained claim gives 3. Snapshots have separate rules.
 
 ## Limits
 

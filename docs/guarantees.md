@@ -17,7 +17,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | The live command names context and server, asks kubectl for the targets, and hands on the exit status | tests | [live](../tests/live.py) |
 | It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
 | Pods that go name their `emptyDir` volumes. If nothing else goes, the exit is 4 | tests | test_scratch, test_pods, test_memory_empty_dir |
-| A custom resource that goes while a claim beside it stays gives 3 | tests | test_operator |
+| An unknown group beside a kept claim can give 3 | tests | test_operator |
 | The patch checks the PV UID and its recorded claim UID. Policies can change | tests | test_advice, [recover](../tests/lab/recover.py) |
 | A role that can't list claims, Pods, snapshots or an owner that matters gets 3 | tests | test_scoped, test_scoped_storage_lists, [access](../tests/lab/access.py) |
 | Truncation gives 3. Valid edits can pass | tests | [history](../tests/history.py), [damage](../tests/lab/damage.py) |
@@ -73,7 +73,7 @@ A recent date cannot establish that the lists are complete or still match the cl
 
 - **A list is missing.** With targets in one namespace, only lists that matter there count. A namespace as target needs the lists of the whole cluster, because a namespace can own objects elsewhere. Losses in the namespace are still shown.
 - **An owner is missing or going.** The rule runs twice, once with all such owners kept and once with all of them gone. If a claim, a snapshot or a Pod with files differs, the answer is 3. If all lists are there and the owners of a claim are gone already, it goes with or without you. Then you get a note and no 3.
-- **A custom resource goes** and a claim in its namespace stays. Operators, for example Zalando's for PostgreSQL, can delete claims that carry no owner.
+- **A resource in an unrecognised dotted group goes** beside a kept claim. The snapshot group has separate rules.
 - **Claim or snapshot loss depends on removing a custom resource definition.** Cleanup can take minutes.
 - **A volume, a node, or an object with a finalizer that isn't standard goes,** or a target is already terminating.
 - **An API group doesn't answer.** `kubectl get apiservice` shows which. The metrics groups are left out: their objects have no UID, so nothing can own them.
