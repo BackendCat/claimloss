@@ -3,14 +3,10 @@
 
 import signal
 
-
-def interrupted(signum, frame):
-    raise SystemExit(130)
-
-
-# The HTTP imports can take longer than a saved-inventory check.
-if __name__ == "__main__" and signal.getsignal(signal.SIGINT) == signal.default_int_handler:
-    signal.signal(signal.SIGINT, interrupted)
+# The signal itself has to end the process, also during the imports.
+# After an exit status, even 130, a script goes on to its next line, which may be the delete.
+if __name__ == "__main__" and signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 import argparse
 import http.client

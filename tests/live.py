@@ -3,9 +3,11 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from check import PROGRAM, MAP, PV, PVC, inventory, item, obj, page
@@ -121,6 +123,23 @@ class Live(unittest.TestCase):
         run = self.run_live(raw, ["ns/lab"], item(raw, "namespaces"), without=["/api/v1/" + PVC])
         self.assertEqual(run.returncode, 3, run)
         self.assertIn("Claim lab/solo", run.stdout)
+
+    def test_interrupt_ends_the_script(self):
+        with tempfile.TemporaryDirectory() as folder:
+            tool = Path(folder) / "kubectl"
+            tool.write_text("#!/bin/sh\necho >> \"$0.asked\"\nexec sleep 9\n")
+            tool.chmod(0o700)
+            asked = Path(folder) / "kubectl.asked"
+            script = '"$0" namespace lab; echo the next line, perhaps a delete'
+            with subprocess.Popen(["env", "--default-signal=INT", "bash", "-c", script, PROGRAM], start_new_session=True,
+                                  env=dict(os.environ, PATH=folder + ":" + os.environ["PATH"]),
+                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as shell:
+                while not asked.exists():
+                    self.assertIsNone(shell.poll())
+                    time.sleep(0.05)
+                os.killpg(shell.pid, signal.SIGINT)
+                out, _ = shell.communicate(timeout=15)
+            self.assertEqual((shell.returncode, out), (-signal.SIGINT, ""))
 
 
 if __name__ == "__main__":
