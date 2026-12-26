@@ -11,7 +11,7 @@ This is not a Kubernetes project, and the Kubernetes project does not endorse it
 
 ## Example
 
-The archive holds a made-up cluster, so this needs no real one:
+Try the included sample offline.
 
 <!-- output of the next script -->
 ```text
@@ -28,14 +28,14 @@ The last line, cut here, sets the policy of that one volume to `Retain`. claimlo
 
 ## Install
 
-You need Linux on x86-64, Python 3.10 or later, and kubectl for a real cluster. The last line is the example above:
+Linux x86-64, Python 3.10+, kubectl for live use.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xf claimloss-0.1.0-linux-x86_64.tar.gz &&
-  cd claimloss-0.1.0-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.0/claimloss-0.2.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.2.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.2.0-linux-x86_64.tar.gz &&
+  cd claimloss-0.2.0-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
@@ -44,7 +44,7 @@ Then put the folder on your PATH: `export PATH="$PWD:$PATH"`. kubectl finds the 
 
 ## Use
 
-Write what you would give to `kubectl delete`. kubectl itself looks up the names, so they mean the same.
+Use the same targets as for `kubectl delete`.
 
 ```sh
 kubectl claimloss namespace shop shop-test
@@ -54,7 +54,11 @@ kubectl claimloss --context staging -f folder/
 helm get manifest web -n shop | kubectl claimloss -n shop -f -
 ```
 
-All targets count as deleted together. The first line names the context and the server: check it.
+Check the context and server first. All targets count together.
+
+Deletion already started? Try `kubectl claimloss pv/data` or
+`kubectl claimloss ns/shop`. Check stderr for storage finalizers,
+Pod use and bindings. [A delay need not mean a deadlock](docs/terminating.md).
 
 | Exit | Meaning |
 |---|---|
@@ -93,11 +97,11 @@ It keeps all lists in memory. With 5,000 objects an answer took 0.3 seconds on a
 
 ## What is proved
 
-The rule that decides what goes is written in Rattle, a language whose compiler checks proofs about the code. Proved: in the graph that it gets, the rule finds exactly the objects that go, and exit 0 needs finished lists and no claim among them. Reading the cluster, joining owners and printing are tested, not proved. We compared the answers with what Kubernetes 1.38 deleted in 300 random cases, and none differed. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
+Rattle checks proofs about the deletion rule. Proved: in the graph that it gets, the rule finds exactly the objects that go, and exit 0 needs finished lists and no claim among them. Reading the cluster, joining owners and printing are tested, not proved. We compared the answers with what Kubernetes 1.38 deleted in 300 random cases, and none differed. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
 
 ## Other tools
 
-- [topo-impact](https://github.com/spro1/kubectl-topo-impact) shows what breaks when something goes: Services, Ingresses, Pods, with the field behind each link and a dashboard. It also reads reclaim policies.
+- [topo-impact](https://github.com/spro1/kubectl-topo-impact) maps dependencies and reclaim policies on a dashboard.
 - [can-i-lose-data](https://github.com/mochiwright/can-i-lose-data) shows which accounts could destroy data for good.
 - [kubectl-tree](https://github.com/ahmetb/kubectl-tree) draws the owners of one object.
 - [Velero](https://velero.io) makes backups and restores them. No preview replaces that.

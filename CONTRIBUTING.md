@@ -16,10 +16,10 @@ Use a clean checkout for packaging.
 ```sh
 bazel build //...
 bazel test //:laws //third_party/coilson:coilson_test
-tools/release.sh 0.1.0 bazel-bin/cli/claimloss
+tools/release.sh 0.2.0 bazel-bin/cli/claimloss
 python3 tests/package.py
-tar -xf .scratch/release/claimloss-0.1.0-linux-x86_64.tar.gz -C .scratch
-program=$PWD/.scratch/claimloss-0.1.0-linux-x86_64/claimloss
+tar -xf .scratch/release/claimloss-0.2.0-linux-x86_64.tar.gz -C .scratch
+program=$PWD/.scratch/claimloss-0.2.0-linux-x86_64/claimloss
 python3 tests/check.py "$program" -v
 python3 tests/live.py "$program" -v
 python3 tests/history.py "$program" 265
@@ -32,7 +32,7 @@ scripts against an existing cluster.
 
 ## Planted faults
 
-For each number 1 through 18 unpack a fresh `git archive HEAD` into an
+For each number 1 through 23 unpack a fresh `git archive HEAD` into an
 empty directory. Run `python3 tests/plant.py DIRECTORY NUMBER` from the
 checkout. Link the same .cache/upstream into each directory. In that copy
 build //:claims for faults 1 through 6 and 13. Require a failed proof in step,
@@ -51,5 +51,5 @@ attests archives and creates a draft only for a matching version tag.
 The manual archive has the plugin link. Krew rejects tar symlinks, so
 the generated claimloss.yaml names the separate -krew.tar.gz built
 without it. In an empty KREW_ROOT test the manifest with
-`kubectl krew install --no-update-index --manifest=claimloss.yaml --archive=claimloss-0.1.0-linux-x86_64-krew.tar.gz`.
+`kubectl krew install --no-update-index --manifest=claimloss.yaml --archive=claimloss-0.2.0-linux-x86_64-krew.tar.gz`.
 Review the URL and checksum before any index submission.

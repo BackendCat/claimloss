@@ -24,6 +24,11 @@ FAULTS = [
     ("inventory", 'get("medium") != "Memory"', 'get("medium") == "Memory"'),
     ("cli/src/main.rt", "obj.space == claim.space", "obj.space != claim.space"),
     ("cli/src/main.rt", "audit.scope.is_empty() && audit.issues", "audit.issues"),
+    ("cli/src/report.rt", "if !obj.terminating() {", "if obj.terminating() {"),
+    ("cli/src/report.rt", 'name == "kubernetes.io/pvc-protection"', 'name == "missing"'),
+    ("cli/src/report.rt", 'let claim = shown(reference, "name");', 'let claim = shown(reference, "uid");'),
+    ("cli/src/report.rt", "protection(&objects[i]);", "protection(&objects[loss.index]);"),
+    ("cli/src/report.rt", "status.conditions", "status.phase"),
 ]
 
 if __name__ == "__main__":

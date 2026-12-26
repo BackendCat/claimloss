@@ -146,7 +146,52 @@ class Preview(unittest.TestCase):
             run = subprocess.run([PROGRAM, "--inventory", str(path), *targets], capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, status, (run.stdout, run.stderr))
         self.assertEqual("No claim, snapshot" in run.stdout, status == 0)
+        self.err = run.stderr
         return run.stdout
+
+    def test_terminating_volume(self):
+        raw = inventory()
+        meta = item(raw, PV)["metadata"]
+        meta.update(finalizers=["kubernetes.io/pv-protection"])
+        self.preview(raw, 2, "pvc/lab/solo")
+        self.assertNotIn("Protection", self.err)
+        meta["deletionTimestamp"] = "now"
+        for root, code in [("pv/solo", 3), ("pvc/lab/solo", 2)]:
+            out = self.preview(raw, code, root)
+            self.assertNotIn("Protection", out)
+            self.assertIn("Protection", self.err)
+            self.assertIn("pv-protection", self.err)
+            self.assertIn("claimRef lab/solo", self.err)
+            self.assertIn("policy Delete", self.err)
+        self.preview(raw, 0, "cm/lab/b")
+        self.assertNotIn("Protection", self.err)
+
+    def test_terminating_claim(self):
+        raw = inventory()
+        meta = item(raw, PVC)["metadata"]
+        meta.update(finalizers=["kubernetes.io/pvc-protection"])
+        self.preview(raw, 2, "ns/lab")
+        self.assertNotIn("Protection", self.err)
+        meta["deletionTimestamp"] = "now"
+        out = self.preview(raw, 3, "ns/lab")
+        self.assertIn("Pod/lab/writer", out)
+        self.assertIn("Pod use", self.err)
+        self.assertIn("pvc-protection", self.err)
+        self.preview(raw, 0, "cm/lab/b")
+        self.assertNotIn("Protection", self.err)
+
+    def test_terminating_namespace(self):
+        raw = inventory()
+        item(raw, "namespaces")["metadata"]["deletionTimestamp"] = "now"
+        hold = "snapshot.storage.kubernetes.io/pvc-as-source-protection"
+        item(raw, PVC)["metadata"].update(deletionTimestamp="now", finalizers=[hold, "bad\nname"])
+        self.preview(raw, 3, "ns/lab")
+        self.assertIn("status.conditions", self.err)
+        self.assertIn(hold, self.err)
+        self.assertNotIn("bad\nname", self.err)
+        self.assertNotIn("Pod use", self.err)
+        self.assertNotIn("status.conditions", self.preview(raw, 3, "pvc/lab/solo"))
+        self.assertNotIn("status.conditions", self.err)
 
     def test_roots(self):
         for roots, status, claims in [
