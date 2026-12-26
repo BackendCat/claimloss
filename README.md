@@ -43,7 +43,7 @@ Python 3.10+. Live checks need kubectl. Expect status 2 for this example.
 curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.3.1/claimloss-0.3.1-linux-x86_64.tar.gz{,.sha256}" &&
   sha256sum -c claimloss-0.3.1-linux-x86_64.tar.gz.sha256 &&
   tar -xf claimloss-0.3.1-linux-x86_64.tar.gz &&
-  cd claimloss-0.3.1-linux-x86_64 &&
+  cd ./claimloss-0.3.1-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
