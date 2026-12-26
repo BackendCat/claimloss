@@ -74,7 +74,7 @@ A recent date cannot establish that the lists are complete or still match the cl
 - **A list is missing.** With targets in one namespace, only lists that matter there count. A namespace as target needs the lists of the whole cluster, because a namespace can own objects elsewhere. Losses in the namespace are still shown.
 - **An owner is missing or going.** The rule runs twice, once with all such owners kept and once with all of them gone. If a claim, a snapshot or a Pod with files differs, the answer is 3. If all lists are there and the owners of a claim are gone already, it goes with or without you. Then you get a note and no 3.
 - **A custom resource goes** and a claim in its namespace stays. Operators, for example Zalando's for PostgreSQL, can delete claims that carry no owner.
-- **A custom resource definition goes.** Kubernetes 1.38 removed a claim behind it at once in one trial and left it for over two minutes in another.
+- **Claim or snapshot loss depends on removing a custom resource definition.** Cleanup can take minutes.
 - **A volume, a node, or an object with a finalizer that isn't standard goes,** or a target is already terminating.
 - **An API group doesn't answer.** `kubectl get apiservice` shows which. The metrics groups are left out: their objects have no UID, so nothing can own them.
 
