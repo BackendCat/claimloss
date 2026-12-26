@@ -1,0 +1,200 @@
+#!/usr/bin/env python3
+"""Project listed objects over a private kubectl proxy. Python 3.10+."""
+
+import http.client
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from urllib.parse import urlencode
+
+META = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
+SNAP = "snapshot.storage.k8s.io"
+DETAIL = {
+    ("", "persistentvolumeclaims"): ("volumeName storageClassName", "phase"),
+    ("", "persistentvolumes"): ("persistentVolumeReclaimPolicy storageClassName", "phase"),
+    (SNAP, "volumesnapshots"): ("", "boundVolumeSnapshotContentName readyToUse"),
+    (SNAP, "volumesnapshotcontents"): ("deletionPolicy driver", "readyToUse"),
+    ("apps", "statefulsets"): ("", ""),
+    ("apiextensions.k8s.io", "customresourcedefinitions"): ("group scope", ""),
+}
+IDENTITY = "apiVersion kind namespace name uid"
+
+
+def pick(obj, fields):
+    return {key: obj[key] for key in fields.split() if key in obj}
+
+
+def project(item, resource):
+    version, plural, kind, namespaced = resource
+    meta = item["metadata"]
+    clean = pick(meta, "namespace name uid deletionTimestamp finalizers")
+    if "ownerReferences" in meta:
+        clean["ownerReferences"] = [pick(ref, IDENTITY + " blockOwnerDeletion controller")
+                                    for ref in meta["ownerReferences"]]
+    if bool(meta.get("namespace")) != namespaced:
+        raise ValueError("scope")
+    obj = dict(kind=kind, apiVersion=version, metadata=clean)
+    key = (version.rpartition("/")[0], plural)
+    if key not in DETAIL:
+        return obj
+
+    fields, status = DETAIL[key]
+    raw = item["spec"]
+    spec = pick(raw, fields)
+    obj.update(spec=spec, status=pick(item.get("status", {}), status))
+    for name in ("claimRef", "volumeSnapshotRef", "dataSource", "dataSourceRef"):
+        if name in raw:
+            spec[name] = pick(raw[name], IDENTITY + " apiGroup")
+    if "csi" in raw:
+        spec["csi"] = pick(raw["csi"], "driver volumeHandle")
+    if "source" in raw:
+        spec["source"] = pick(raw["source"], "volumeHandle persistentVolumeClaimName volumeSnapshotContentName")
+    if "names" in raw:
+        spec["names"] = pick(raw["names"], "kind plural")
+    if "persistentVolumeClaimRetentionPolicy" in raw:
+        spec["persistentVolumeClaimRetentionPolicy"] = pick(raw["persistentVolumeClaimRetentionPolicy"], "whenDeleted whenScaled")
+    return obj
+
+
+class Proxy(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=30)
+        self.path = path
+
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self.path)
+
+    def read(self, path, accept="application/json"):
+        try:
+            self.request("GET", path, headers={"Accept": accept})
+            response = self.getresponse()
+            if response.status != 200:
+                raise ValueError(f"HTTP {response.status}")
+            return json.load(response)
+        finally:
+            self.close()
+
+
+def discover(api, errors):
+    groups = api.read("/apis")["groups"]
+    versions = ["v1"]
+    for group in groups:
+        versions.append(group["preferredVersion"]["groupVersion"])
+        versions.extend(entry["groupVersion"] for entry in group["versions"])
+    kinds = {}
+    for version in dict.fromkeys(versions):
+        if not re.fullmatch(r"(?:[a-z0-9.-]+/)?v[0-9a-z]+", version):
+            errors.append("invalid API version")
+            continue
+        base = "/api/v1" if version == "v1" else "/apis/" + version
+        try:
+            for entry in api.read(base)["resources"]:
+                name = entry["name"]
+                if "/" in name or "list" not in entry["verbs"]:
+                    continue
+                if not re.fullmatch("[a-z0-9-]+", name):
+                    raise ValueError("resource")
+                group = version.rpartition("/")[0]
+                # Both Event endpoints expose the same UIDs.
+                if (group, name) == ("events.k8s.io", "events"):
+                    continue
+                kinds.setdefault((group, name), (version, name, entry["kind"], entry["namespaced"]))
+        except (OSError, ValueError, KeyError, http.client.HTTPException):
+            errors.append("discovery " + version)
+    return list(kinds.values())
+
+
+def collect(api, resource, limit):
+    version, plural, kind, scope = resource
+    path = ("/api/" if version == "v1" else "/apis/") + version + "/" + plural
+    accept = "application/json" if (version.rpartition("/")[0], plural) in DETAIL else META
+    token = revision = ""
+    seen = set()
+    items = []
+    while True:
+        query = urlencode({"limit": limit, "continue": token})
+        page = api.read(path + "?" + query, accept)
+        expected = "PartialObjectMetadataList" if accept == META else kind + "List"
+        if page["kind"] != expected:
+            raise ValueError("unexpected list type")
+        meta = page["metadata"]
+        if not meta["resourceVersion"] or revision and revision != meta["resourceVersion"]:
+            raise ValueError("list revision changed")
+        revision = meta["resourceVersion"]
+        entries = page["items"]
+        if entries is None and accept == META:
+            entries = []
+        if not isinstance(entries, list):
+            raise ValueError("bad items")
+        items.extend(project(obj, resource) for obj in entries)
+        token = meta.get("continue", "")
+        if token == "":
+            if meta.get("remainingItemCount", 0):
+                raise ValueError("unfinished list")
+            return dict(apiVersion=version, kind=kind, resource=plural, namespaced=scope,
+                        metadata={"resourceVersion": revision, "continue": ""}, count=str(len(items)), items=items)
+        if not isinstance(token, str) or token in seen:
+            raise ValueError("bad continuation")
+        seen.add(token)
+
+
+def export(api, limit=500):
+    errors = []
+    resources = discover(api, errors)
+    expected = []
+    lists = []
+    for resource in resources:
+        name = "/".join(resource[:2])
+        # These are computed health checks without persistent identities.
+        if name == "v1/componentstatuses":
+            try:
+                api.read("/api/v1/componentstatuses", META)
+            except (OSError, ValueError, http.client.HTTPException):
+                print("v1/componentstatuses unavailable (virtual health checks)", file=sys.stderr)
+            continue
+        expected.append(name)
+        try:
+            lists.append(collect(api, resource, limit))
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as problem:
+            detail = str(problem) if type(problem) is ValueError and str(problem).startswith("HTTP ") else "invalid or incomplete list"
+            errors.append(name + " " + detail)
+    if discover(api, errors) != resources:
+        errors.append("discovery changed during export")
+    return dict(kind="ClaimInventory", apiVersion="claimloss/v1", expected=expected, lists=lists, errors=errors)
+
+
+def main():
+    if len(sys.argv) != 1:
+        raise SystemExit("Use inventory > inventory.json with an explicit KUBECONFIG")
+    if not os.environ.get("KUBECONFIG"):
+        raise SystemExit("Set KUBECONFIG to the intended cluster configuration")
+    with tempfile.TemporaryDirectory() as folder:
+        path = folder + "/api"
+        command = ["kubectl", "proxy", "--unix-socket=" + path, "--reject-methods=POST,PUT,PATCH,DELETE,CONNECT"]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL) as proxy:
+            try:
+                for _ in range(150):
+                    if os.path.exists(path):
+                        break
+                    if proxy.poll() is not None:
+                        raise SystemExit("kubectl proxy failed")
+                    time.sleep(0.1)
+                inventory = export(Proxy(path))
+            finally:
+                if proxy.poll() is None:
+                    proxy.terminate()
+    json.dump(inventory, sys.stdout, separators=(",", ":"))
+    for error in inventory["errors"]:
+        print(error, file=sys.stderr)
+    return 3 if inventory["errors"] else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
