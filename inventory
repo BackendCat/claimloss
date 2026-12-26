@@ -82,7 +82,11 @@ class Proxy(http.client.HTTPConnection):
 
 
 def discover(api, errors):
-    groups = api.read("/apis")["groups"]
+    try:
+        groups = api.read("/apis")["groups"]
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        errors.append("discovery /apis")
+        groups = []
     versions = ["v1"]
     for group in groups:
         versions.append(group["preferredVersion"]["groupVersion"])
@@ -105,7 +109,7 @@ def discover(api, errors):
                 if (group, name) == ("events.k8s.io", "events"):
                     continue
                 kinds.setdefault((group, name), (version, name, entry["kind"], entry["namespaced"]))
-        except (OSError, ValueError, KeyError, http.client.HTTPException):
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             errors.append("discovery " + version)
     return list(kinds.values())
 
@@ -132,7 +136,13 @@ def collect(api, resource, limit):
             entries = []
         if not isinstance(entries, list):
             raise ValueError("bad items")
-        items.extend(project(obj, resource) for obj in entries)
+        for obj in entries:
+            projected = project(obj, resource)
+            if not projected["metadata"].get("uid"):
+                raise ValueError("missing UID")
+            if any(not owner.get("uid") for owner in projected["metadata"]["ownerReferences"]):
+                raise ValueError("missing owner UID")
+            items.append(projected)
         token = meta.get("continue", "")
         if token == "":
             if meta.get("remainingItemCount", 0):
@@ -162,7 +172,10 @@ def export(api, limit=500):
         try:
             lists.append(collect(api, resource, limit))
         except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as problem:
-            detail = str(problem) if type(problem) is ValueError and str(problem).startswith("HTTP ") else "invalid or incomplete list"
+            detail = "invalid or incomplete list"
+            if type(problem) is ValueError and (str(problem).startswith("HTTP ") or
+                                                str(problem) in {"missing UID", "missing owner UID"}):
+                detail = str(problem)
             errors.append(name + " " + detail)
     if discover(api, errors) != resources:
         errors.append("discovery changed during export")

@@ -185,6 +185,40 @@ class Preview(unittest.TestCase):
 
 
 class Projection(unittest.TestCase):
+    def test_denied_discovery(self):
+        class Api:
+            def read(self, path, accept=None):
+                if path == "/apis":
+                    raise ValueError("HTTP 403")
+                if path == "/api/v1":
+                    return dict(resources=[dict(name="configmaps", kind="ConfigMap",
+                                                verbs=["list"], namespaced=True)])
+                return dict(kind="PartialObjectMetadataList", metadata={"resourceVersion": "42"}, items=[])
+
+        raw = EXPORT["export"](Api())
+        self.assertIn("discovery /apis", raw["errors"])
+        self.assertEqual(raw["expected"], ["v1/configmaps"])
+        self.assertEqual(len(raw["lists"]), 1)
+
+    def test_pagination(self):
+        class Api:
+            def read(self, path, accept):
+                self.calls += 1
+                if self.calls == 1:
+                    return dict(kind="PartialObjectMetadataList", metadata={"resourceVersion": "1", "continue": "go"}, items=[])
+                return dict(kind="PartialObjectMetadataList", metadata=self.last, items=self.entries)
+
+        for meta, entries in [
+            ({"resourceVersion": "1", "continue": "go"}, []),
+            ({"resourceVersion": "2"}, []),
+            ({"resourceVersion": "1", "remainingItemCount": 2}, []),
+            ({"resourceVersion": "1"}, [dict(metadata=dict(namespace="lab", name="no-uid"))]),
+        ]:
+            api = Api()
+            api.calls, api.last, api.entries = 0, meta, entries
+            with self.assertRaises(ValueError):
+                EXPORT["collect"](api, ("v1", "configmaps", "ConfigMap", True), 1)
+
     def test_metadata(self):
         secret = obj("Secret", "example", data=dict(sample="CANARY"))
         secret["metadata"].update(annotations=dict(example="CANARY"), managedFields=[dict(value="CANARY")])
