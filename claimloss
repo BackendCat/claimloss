@@ -1,6 +1,17 @@
 #!/usr/bin/env -S python3 -I
 """Let kubectl name the targets, read the cluster once and hand both to the engine."""
 
+import signal
+
+
+def interrupted(signum, frame):
+    raise SystemExit(130)
+
+
+# The HTTP imports can take longer than a saved-inventory check.
+if __name__ == "__main__" and signal.getsignal(signal.SIGINT) == signal.default_int_handler:
+    signal.signal(signal.SIGINT, interrupted)
+
 import argparse
 import http.client
 import json
