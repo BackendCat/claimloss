@@ -29,6 +29,9 @@ def api(method, path, obj=None):
     client.connection.request(method, path, body, {"Content-Type": encoding})
     reply = client.connection.getresponse()
     value = json.loads(reply.read())
+    # An earlier root can already have collected this one.
+    if reply.status == 404 and method == "DELETE":
+        return None
     if reply.status >= 300:
         raise RuntimeError(method, path, reply.status, value.get("message"))
     return value
@@ -49,6 +52,11 @@ def scenario(index):
     rng = random.Random(2612000 + index)
     name = f"trial-{index}"
     folder = Path(name)
+    if (folder / "roots").exists():
+        saved = json.loads((folder / "input.json").read_text())
+        roots = json.loads((folder / "roots").read_text())
+        delete_roots([obj for obj in saved["items"] if obj["metadata"]["uid"] in roots])
+        return
     folder.mkdir()
     ns = api("POST", BASE, dict(apiVersion="v1", kind=NS, metadata=dict(name=name)))
     objects = [ns]
@@ -73,8 +81,13 @@ def scenario(index):
     inventory = dict(kind="List", apiVersion="v1", metadata={}, items=objects)
     (folder / "input.json").write_text(json.dumps(inventory))
     (folder / "roots").write_text(json.dumps([obj["metadata"]["uid"] for obj in roots]))
+    delete_roots(roots)
+
+
+def delete_roots(roots):
     for root in roots:
-        api("DELETE", path_of(root), dict(apiVersion="v1", kind="DeleteOptions", propagationPolicy="Background"))
+        api("DELETE", path_of(root), dict(apiVersion="v1", kind="DeleteOptions", propagationPolicy="Background",
+                                             preconditions=dict(uid=root["metadata"]["uid"])))
 
 
 def sample():
