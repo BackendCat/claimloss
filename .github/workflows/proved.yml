@@ -53,9 +53,10 @@ jobs:
       - name: Check the library and readers
         run: bazel test --jobs=4 --local_resources=memory=12288 //:laws //third_party/coilson:coilson_test
 
-      - name: Exercise both archives and the README
+      - name: Test the packed program and the example of the README
         run: |
           python3 tests/package.py
           tar -xf ".scratch/release/claimloss-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
           python3 tests/check.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" -v
+          python3 tests/live.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" -v
           python3 tests/history.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" 50

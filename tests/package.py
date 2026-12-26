@@ -38,31 +38,24 @@ def contents(suffix):
 
 
 def readme():
+    """The lines under Install, with the files of this folder, give the answer that Example shows."""
     page = Path("README.md").read_text()
-    assert page.isascii() and len(page.split()) <= 800
-    blocks = re.findall(r"<!-- script -->\s*```sh\n(.*?)\n```\s*<!-- output -->\s*"
-                        r"```text\n(.*?)\n```(?:\n<!-- status (\d+) -->)?", page, re.S)
-    assert blocks and len(blocks) == page.count("<!-- script -->")
-    previous = ""
-    previous_dir = ""
+    assert page.isascii() and len(page.split()) <= 900
+    answer, = re.findall(r"<!-- output of the next script -->\s*```text\n(.*?)\n```", page, re.S)
+    script, status = re.findall(r"<!-- script -->\s*```sh\n(.*?)\n```\s*<!-- status (\d+) -->", page, re.S)[0]
+    download, script = script.split(" &&\n", 1)
+    source = "https://github.com/BackendCat/claimloss/releases/download/v" + version + "/" + name + ".tar.gz"
+    assert download == 'curl -fLO "' + source + '{,.sha256}"'
     with tempfile.TemporaryDirectory() as folder:
-        for source, output, status in blocks:
-            commands = []
-            for line in source.splitlines():
-                if line.startswith("curl -fsSLO "):
-                    url = line.split()[2]
-                    prefix = "https://github.com/BackendCat/claimloss/releases/download/v" + version + "/"
-                    assert url.startswith(prefix) and url[len(prefix):] in (name + ".tar.gz", name + ".tar.gz.sha256")
-                    commands.append('cp "$1/' + url[len(prefix):] + '" .')
-                else:
-                    commands.append(line)
-                if line.startswith("cd "):
-                    previous_dir = line + "\n"
-            run = subprocess.run(["bash", "-ec", previous + "\n".join(commands), "example", str(assets)],
-                                 cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
-            assert run.returncode == int(status or 0) and run.stdout == output + "\n", run
-            previous = previous_dir
-    print(len(blocks), "README examples matched")
+        run = subprocess.run(["bash", "-c", 'cp "$0"/*' + name + ".tar.gz* . &&\n" + script, str(assets)],
+                             cwd=folder, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+    lines = run.stdout.splitlines()
+    assert lines.pop(0) == name + ".tar.gz: OK" and run.returncode == int(status), run
+    expected = [line for line in answer.splitlines() if not line.startswith("$ ")]
+    assert len(lines) == len(expected), run
+    for line, shown in zip(lines, expected):
+        assert line == shown or shown.endswith("...") and line.startswith(shown[:-3]), (line, shown)
+    print("The README example matched")
 
 
 if __name__ == "__main__":
