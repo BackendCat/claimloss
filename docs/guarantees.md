@@ -82,7 +82,7 @@ A recent date cannot establish that the lists are complete or still match the cl
 
 - The Rattle compiler, the AnTT checker and the operating system. Only a build that checks the proofs carries them.
 - kubectl, its configuration and the API server. A kind that discovery leaves out can hide a loss.
-- A fresh inventory. For an export with time and server, the first line shows both. The file holds names, UIDs and storage handles, so keep it private.
+- Check the export time. The server or context can be blank. Keep names, UIDs and storage handles private.
 - Enough memory for the lists.
 
 ## What we don't promise

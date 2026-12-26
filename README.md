@@ -62,7 +62,7 @@ kubectl claimloss --context staging -f folder/
 helm get manifest web -n shop | kubectl claimloss -n shop -f -
 ```
 
-Check the context and server. One call previews all its targets together.
+Check the cluster first, especially for a patch without `--context`.
 
 Stuck in `Terminating`? Before forcing deletion, ask about the claim for the command that can still [save the disk](docs/terminating.md). Standard error names blockers.
 
