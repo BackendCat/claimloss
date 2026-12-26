@@ -1,8 +1,10 @@
 # Changes
 
-## Unreleased
+## 0.2.2 - 2026-12-26
 
-- Looking for a repeated name in a JSON object takes time in proportion to its size. 100,000 names in one object, 930 KB, took 7 seconds.
+- Check each JSON field name once for repeats. An object with 100,000 names
+  (930 KB) used to take seven seconds.
+- Show how to verify the signer of the optional archives in Install.
 
 ## 0.2.1 - 2026-12-26
 

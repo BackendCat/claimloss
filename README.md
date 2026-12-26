@@ -36,10 +36,10 @@ Python 3.10+. For live checks install kubectl.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.1/claimloss-0.2.1-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c claimloss-0.2.1-linux-x86_64.tar.gz.sha256 &&
-  tar -xf claimloss-0.2.1-linux-x86_64.tar.gz &&
-  cd claimloss-0.2.1-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.2/claimloss-0.2.2-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.2.2-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.2.2-linux-x86_64.tar.gz &&
+  cd claimloss-0.2.2-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
@@ -114,3 +114,5 @@ Rattle checks proofs about the deletion rule. Proved: in the graph that it gets,
 [Guarantees](docs/guarantees.md), [checks before a prune](docs/prune.md), [building and testing](CONTRIBUTING.md), [tests on a throwaway cluster](tests/lab/README.md).
 
 MIT, see [LICENSE](LICENSE). Code of others: [SOURCES.md](SOURCES.md).
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.
