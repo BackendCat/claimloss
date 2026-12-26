@@ -103,7 +103,7 @@ On Linux, 0.2.0 read 5,000 claims, volumes and Pods each in 0.25 seconds and 44 
 
 ## What is proved
 
-Rattle checks that the rule finds exactly the deletions in the supplied graph. Exit 0 requires complete lists and no deleted claim. Tests cover reading the cluster, matching owners and printing. All 300 random cases matched Kubernetes 1.38 deletions. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
+Rattle checks that the rule finds exactly the deletions in the supplied graph. Exit 0 needs all relevant lists and no lost claim. Tests cover reading the cluster, matching owners and printing. All 300 random cases matched Kubernetes 1.38 deletions. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
 
 ## Other tools
 

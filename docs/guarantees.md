@@ -9,7 +9,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | The rule finds the least set that is closed under these steps, also with owners in a circle | proof | [exact](../proofs/Exact.antt), [closure](../src/lib.rt) |
 | Of the claims it is given, it names exactly those in that set | proof | `claims_exact`, `affected` |
 | Exit 0 needs at least one check, no failed check, no claim that goes and no severity | proof | `accepted`, `clear_evidence`, `no_loss` |
-| Exit 0 needs each expected list, with a revision, no open page, the right count and no empty UID | proof | `discovery_size`, `every_kind`, `each_uid` |
+| Each required list needs a revision, closed pages, matching count and nonempty UIDs | proof | `discovery_size`, `every_kind`, `each_uid` |
 | An object that stays even if all hidden owners go also stays in the full graph. The proof takes the match between the two graphs for granted | proof | [scoped_clear](../proofs/Scope.antt) |
 | Good inventories get both kinds of answer. A wrong name or a cut list never gives 0 | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py) |
 | With `--max-age`, only a valid UTC collection start within the requested interval can give 0 | tests | [test_age_boundary, test_age_requires_export_time, test_age_and_losses](../tests/check.py) |
