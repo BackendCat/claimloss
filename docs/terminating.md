@@ -10,7 +10,7 @@ kubectl claimloss namespace shop
 
 ## To keep the disk
 
-If the policy is `Delete`, the answer about the claim prints a `kubectl patch` that sets the volume to `Retain`. On Kubernetes 1.35 with the local-path provisioner of kind we deleted first and patched then:
+A verified binding to a surviving `Delete` volume gets a `Retain` patch. On Kubernetes 1.35 with the local-path provisioner of kind we deleted first and patched then:
 
 | Deleted, but held | Then | Without the patch | With the patch |
 |---|---|---|---|
