@@ -1,0 +1,104 @@
+use super::*;
+use document::Node;
+
+type Identity = (String, String, String, String);
+
+pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json) -> Checked<Vec<String>> {
+    if args[0] != "--prune" {
+        return Ok(args.to_vec());
+    }
+    if args.len() != 3 {
+        return Err(String::from(USAGE));
+    }
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    visit(&args[1], 0, raw, &mut before)?;
+    visit(&args[2], 0, raw, &mut after)?;
+    if before.is_empty() {
+        return Err(String::from("Empty before folder."));
+    }
+    let mut targets = Vec::new();
+    for id in before {
+        if after.contains(&id) {
+            continue;
+        }
+        let live = objects.iter().find(|obj| obj.is(&id.0, &id.1) && obj.space == id.2 && obj.name == id.3)
+            .ok_or_else(|| format!("Missing live {}/{}/{}/{}.", id.0, id.1, id.2, id.3))?;
+        eprintln!("Prune candidate {} (uid/{}).", live.label(), live.uid);
+        targets.push(format!("uid/{}", live.uid));
+    }
+    Ok(targets)
+}
+
+// As in sigma cli/src/book.rt (see SOURCES.md), visit in stable name order.
+fn visit(path: &str, depth: usize, raw: &Json, ids: &mut Vec<Identity>) -> Checked<()> {
+    let problem = || format!("Unreadable or unsupported manifest path {:?}.", path);
+    let meta = fs::symlink_metadata(path).map_err(|_| problem())?;
+    if depth > 64 || meta.is_symlink() {
+        return Err(problem());
+    }
+    if meta.is_dir() {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(path).map_err(|_| problem())? {
+            let child = entry.map_err(|_| problem())?;
+            names.push(String::from(child.file_name().to_str().ok_or_else(problem)?));
+        }
+        names.sort();
+        for name in names {
+            visit(&format!("{}/{}", path, name), depth + 1, raw, ids)?;
+        }
+        return Ok(());
+    }
+    if depth == 0 || !meta.is_file() {
+        return Err(problem());
+    }
+    let bytes = fs::read(path).map_err(|_| problem())?;
+    let id = if path.ends_with(".json") {
+        let obj = strict::strict(&bytes).ok_or_else(problem)?;
+        let meta = obj.get("metadata").ok_or_else(problem)?;
+        let space = if meta.get("namespace").is_some() { required(meta, "namespace")? } else { "" };
+        identity(required(&obj, "apiVersion")?, required(&obj, "kind")?, space, required(meta, "name")?, raw)
+    } else if path.ends_with(".yml") || path.ends_with(".yaml") {
+        let source = std::str::from_utf8(&bytes).map_err(|_| problem())?;
+        let doc = document::read(source, 1).map_err(|e| format!("{:?} line {} {}", path, e.at.line, e.reason))?;
+        let meta = child(&doc, "metadata").ok_or_else(problem)?;
+        let space = if child(meta, "namespace").is_some() { scalar(meta, "namespace")? } else { "" };
+        identity(scalar(&doc, "apiVersion")?, scalar(&doc, "kind")?, space, scalar(meta, "name")?, raw)
+    } else {
+        return Err(problem());
+    }.map_err(|e| format!("{:?} {}", path, e))?;
+    if ids.contains(&id) {
+        return Err(format!("Duplicate identity in {:?}.", path));
+    }
+    ids.push(id);
+    Ok(())
+}
+
+fn child<'a>(node: &'a Node, name: &str) -> Option<&'a Node> {
+    node.map().ok()?.iter().find(|entry| entry.key == name).map(|entry| &entry.value)
+}
+
+fn scalar<'a>(node: &'a Node, name: &str) -> Checked<&'a str> {
+    let value = child(node, name).and_then(|v| v.text().ok()).unwrap_or("");
+    if value.is_empty() || value.bytes().any(|b| b < 33 || b > 126) {
+        return Err(format!("Missing or invalid {}.", name));
+    }
+    Ok(value)
+}
+
+fn identity(version: &str, kind: &str, space: &str, name: &str, raw: &Json) -> Checked<Identity> {
+    let group_name = group(version);
+    if let Some(Json::Array(lists)) = raw.get("lists") {
+        for list in lists {
+            if group(text(list, "apiVersion")) != group_name || text(list, "kind") != kind {
+                continue;
+            }
+            if let Some(Json::Bool(scoped)) = list.get("namespaced") {
+                if *scoped != space.is_empty() {
+                    return Ok((String::from(group_name), String::from(kind), String::from(space), String::from(name)));
+                }
+            }
+        }
+    }
+    Err(format!("Unknown kind or wrong namespace scope for {}/{}.", kind, name))
+}

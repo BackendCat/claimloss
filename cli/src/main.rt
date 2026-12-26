@@ -4,12 +4,13 @@
 mod graph;
 mod input;
 mod report;
+mod prune;
 
 use claims::{Evidence, Row};
 use coilson::Json;
 use std::{env, fs};
 
-const USAGE: &str = "usage: claimloss -f inventory.json namespace/NAME | KIND/NAMESPACE/NAME | uid/UID ...";
+const USAGE: &str = "usage: claimloss -f inventory.json namespace/NAME | KIND/NAMESPACE/NAME | uid/UID ...\n       claimloss -f inventory.json --prune BEFORE AFTER";
 const CLAIM: &str = "PersistentVolumeClaim";
 const VOLUME: &str = "PersistentVolume";
 const SPACE: &str = "Namespace";
@@ -61,7 +62,8 @@ fn preview(path: &str, targets: &[String]) -> Checked<u8> {
     let raw = strict::strict(&bytes).ok_or_else(|| String::from("Invalid or duplicate JSON, or reader limit."))?;
     let mut audit = Audit { expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new() };
     let objects = input::inventory(&raw, &mut audit)?;
-    let rows = graph::resolve(&objects, targets, &mut audit)?;
+    let roots = prune::targets(targets, &objects, &raw)?;
+    let rows = graph::resolve(&objects, &roots, &mut audit)?;
     let marks = claims::closure(&rows);
     let mut indices = Vec::new();
     for (i, obj) in objects.iter().enumerate() {

@@ -70,6 +70,39 @@ def item(raw, name):
 
 
 class Preview(unittest.TestCase):
+    def test_prune(self):
+        with tempfile.TemporaryDirectory() as folder:
+            old = Path(folder) / "before"
+            new = Path(folder) / "after"
+            old.mkdir()
+            new.mkdir()
+            nested = old / "app"
+            nested.mkdir()
+            a = nested / "app.yaml"
+            a.write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  namespace: lab\n  name: a\n")
+            b = old / "b.json"
+            b.write_text(json.dumps(obj("ConfigMap", "b")))
+            args = ["--prune", str(old), str(new)]
+            out = self.preview(inventory(), 2, *args)
+            self.assertIn("lab/shared", out)
+            (new / "b.json").write_text(b.read_text())
+            self.assertNotIn("lab/shared", self.preview(inventory(), 2, *args))
+            (new / "a.json").write_text(json.dumps(obj("ConfigMap", "a")))
+            self.preview(inventory(), 0, *args)
+            (new / "a.json").write_text(json.dumps(obj("ConfigMap", "a", "other")))
+            self.preview(inventory(), 2, *args)
+            (new / "a.json").write_text(json.dumps(obj("ConfigMap", "a", "")))
+            self.preview(inventory(), 3, *args)
+            (new / "a.json").unlink()
+            original = a.read_text()
+            a.write_text(original + "---\n" + original)
+            self.preview(inventory(), 3, *args)
+            a.write_text(original + "  name: b\n")
+            self.preview(inventory(), 3, *args)
+            a.write_text(original)
+            (new / "x.yml").symlink_to(a)
+            self.preview(inventory(), 3, *args)
+
     def preview(self, raw, status, *targets):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.json"
