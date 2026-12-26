@@ -107,6 +107,15 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
         }
         if !marks[i] {
+            // Removing a consumer can release a claim already held for deletion.
+            if obj.is("", CLAIM) && obj.terminating() {
+                if let Some(pods) = links.pods.get(&(obj.space, obj.name)) {
+                    if pods.iter().any(|&pod| marks[pod]) {
+                        protection(obj);
+                        audit.gap(format!("{} already terminating. A Pod that uses it goes.", obj.label()));
+                    }
+                }
+            }
             continue;
         }
         protection(obj);

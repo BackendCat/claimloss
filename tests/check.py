@@ -324,6 +324,14 @@ class Preview(unittest.TestCase):
         self.assertIn("the disk stays: reclaim policy Retain", self.err)
         self.assertNotIn("Ask about the claim", self.err)
 
+    def test_pod_can_release_terminating_claim(self):
+        raw = inventory()
+        item(raw, PVC)["metadata"].update(deletionTimestamp="now", finalizers=["kubernetes.io/pvc-protection"])
+        self.preview(raw, 3, "pod/lab/writer")
+        self.assertIn("already terminating", self.err)
+        self.assertIn("pvc-protection", self.err)
+        self.preview(raw, 0, "cm/lab/b")
+
     def test_terminating_claim(self):
         raw = inventory()
         meta = item(raw, PVC)["metadata"]
