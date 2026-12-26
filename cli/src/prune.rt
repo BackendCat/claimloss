@@ -1,11 +1,18 @@
 use super::*;
 use document::Node;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Identity = (String, String, String, String);
 
+#[derive(Default)]
+struct Manifest {
+    order: Vec<Identity>,
+    seen: BTreeSet<Identity>,
+}
+
 pub fn targets(args: &[String], objects: &[Object<'_>], paths: &graph::Paths, raw: &Json, namespace: &str, explicit: &str) -> Checked<Vec<String>> {
-    let mut before = Vec::new();
-    let mut after = Vec::new();
+    let mut before = Manifest::default();
+    let mut after = Manifest::default();
     let prune = args[0] == "--prune";
     if prune {
         if args.len() != 3 {
@@ -34,18 +41,23 @@ pub fn targets(args: &[String], objects: &[Object<'_>], paths: &graph::Paths, ra
         }
         return Ok(roots);
     }
-    if before.is_empty() {
+    if before.order.is_empty() {
         return Err(String::from("Empty manifest or before folder."));
     }
     let mut targets = Vec::new();
-    for id in before {
+    let after = after.seen;
+    let mut live_by_id = BTreeMap::new();
+    for obj in objects {
+        live_by_id.entry((obj.group, obj.kind, obj.space, obj.name)).or_insert(obj);
+    }
+    for id in before.order {
         if !explicit.is_empty() && !id.2.is_empty() && id.2 != explicit {
             return Err(format!("Namespace {} disagrees with -n {}.", id.2, explicit));
         }
         if after.contains(&id) {
             continue;
         }
-        let live = objects.iter().find(|obj| obj.is(&id.0, &id.1) && obj.space == id.2 && obj.name == id.3)
+        let live = live_by_id.get(&(id.0.as_str(), id.1.as_str(), id.2.as_str(), id.3.as_str()))
             .ok_or_else(|| format!("Missing live {}/{}/{}/{}.", id.0, id.1, id.2, id.3))?;
         if prune {
             eprintln!("Prune candidate {} (uid/{}).", live.label(), live.uid);
@@ -56,7 +68,7 @@ pub fn targets(args: &[String], objects: &[Object<'_>], paths: &graph::Paths, ra
 }
 
 // As in sigma cli/src/book.rt (see SOURCES.md), visit in stable name order.
-fn visit(path: &str, depth: usize, raw: &Json, ids: &mut Vec<Identity>, namespace: &str) -> Checked<()> {
+fn visit(path: &str, depth: usize, raw: &Json, ids: &mut Manifest, namespace: &str) -> Checked<()> {
     let problem = || format!("Unreadable or unsupported manifest path {:?}.", path);
     let meta = fs::symlink_metadata(path).map_err(|_| problem())?;
     if depth > 64 || meta.is_symlink() {
@@ -116,7 +128,7 @@ fn visit(path: &str, depth: usize, raw: &Json, ids: &mut Vec<Identity>, namespac
     yaml(&body, start, raw, namespace, path, ids)
 }
 
-fn yaml(source: &str, start: usize, raw: &Json, namespace: &str, path: &str, ids: &mut Vec<Identity>) -> Checked<()> {
+fn yaml(source: &str, start: usize, raw: &Json, namespace: &str, path: &str, ids: &mut Manifest) -> Checked<()> {
     let doc = document::read(source, start).map_err(|e| format!("{:?} line {} {}", path, e.at.line, e.reason))?;
     let meta = child(&doc, "metadata").ok_or_else(|| format!("Missing metadata in {:?}.", path))?;
     let space = if child(meta, "namespace").is_some() { scalar(meta, "namespace")? } else { "" };
@@ -124,11 +136,11 @@ fn yaml(source: &str, start: usize, raw: &Json, namespace: &str, path: &str, ids
     add(ids, id, path)
 }
 
-fn add(ids: &mut Vec<Identity>, id: Identity, path: &str) -> Checked<()> {
-    if ids.contains(&id) {
+fn add(ids: &mut Manifest, id: Identity, path: &str) -> Checked<()> {
+    if !ids.seen.insert(id.clone()) {
         return Err(format!("Duplicate identity in {:?}.", path));
     }
-    ids.push(id);
+    ids.order.push(id);
     Ok(())
 }
 

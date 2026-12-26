@@ -11,6 +11,7 @@ use report::nested;
 use claims::{Evidence, Row};
 use coilson::Json;
 use std::{env, fs};
+use std::collections::{BTreeMap, BTreeSet};
 
 const USAGE: &str = "Run claimloss --help.";
 const CLAIM: &str = "PersistentVolumeClaim";
@@ -52,6 +53,7 @@ struct Audit {
     pages: Vec<Option<claims::Page>>,
     checks: Vec<Evidence>,
     issues: Vec<String>,
+    reported: BTreeSet<String>,
 }
 
 fn main() -> u8 {
@@ -74,7 +76,7 @@ fn main() -> u8 {
 fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     let bytes = fs::read(path).map_err(|_| String::from("Cannot read inventory."))?;
     let raw = strict::strict(&bytes).ok_or_else(|| String::from("Invalid or duplicate JSON, or reader limit."))?;
-    let mut audit = Audit { scope: String::new(), denied: Vec::new(), unresolved: Vec::new(), expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new() };
+    let mut audit = Audit { scope: String::new(), denied: Vec::new(), unresolved: Vec::new(), expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new(), reported: BTreeSet::new() };
     let objects = input::inventory(&raw, &mut audit)?;
     let default = if !namespace.is_empty() {
         namespace
@@ -165,15 +167,21 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
 
 // An operator can delete claims without an owner reference on them.
 fn operators(objects: &[Object<'_>], marks: &[bool], audit: &mut Audit) {
+    let mut kept = BTreeMap::new();
+    let mut first = None;
+    for (j, claim) in objects.iter().enumerate() {
+        if claim.is("", CLAIM) && !marks[j] {
+            kept.entry(claim.space).or_insert(claim);
+            first.get_or_insert(claim);
+        }
+    }
     for (i, obj) in objects.iter().enumerate() {
         if !marks[i] || BUILT_IN.contains(&obj.group) {
             continue;
         }
-        for (j, claim) in objects.iter().enumerate() {
-            if claim.is("", CLAIM) && !marks[j] && (obj.space.is_empty() || obj.space == claim.space) {
-                audit.gap(format!("{} goes. Its operator may delete claims that this rule keeps, such as {}.", obj.label(), claim.label()));
-                break;
-            }
+        let example = if obj.space.is_empty() { first } else { kept.get(obj.space).copied() };
+        if let Some(claim) = example {
+            audit.gap(format!("{} goes. Its operator may delete claims that this rule keeps, such as {}.", obj.label(), claim.label()));
         }
     }
 }
@@ -187,7 +195,7 @@ fn shown<'a>(raw: &'a Json, field: &str) -> &'a str {
 
 impl Audit {
     fn gap(&mut self, problem: String) {
-        if self.issues.contains(&problem) {
+        if !self.reported.insert(problem.clone()) {
             return;
         }
         self.checks.push((false, false, false));

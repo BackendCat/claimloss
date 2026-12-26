@@ -22,7 +22,7 @@ FAULTS = [
     ("claimloss", "return code if code >= 0 else 3", "return 0"),
     ("inventory", "if run.returncode:\n        raise ValueError(\"kubectl could not", "if run.returncode > 1:\n        raise ValueError(\"kubectl could not"),
     ("inventory", 'get("medium") != "Memory"', 'get("medium") == "Memory"'),
-    ("cli/src/main.rt", "obj.space == claim.space", "obj.space != claim.space"),
+    ("cli/src/main.rt", 'kept.get(obj.space)', 'kept.get("")'),
     ("cli/src/main.rt", "audit.scope.is_empty() && audit.issues", "audit.issues"),
     ("cli/src/report.rt", "if !obj.terminating() {", "if obj.terminating() {"),
     ("cli/src/report.rt", 'name == "kubernetes.io/pvc-protection"', 'name == "missing"'),
