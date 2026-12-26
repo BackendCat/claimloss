@@ -1,10 +1,13 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S python3 -I
 """Project listed objects over a private kubectl proxy. Python 3.10+."""
 
+import argparse
+from contextlib import contextmanager
 import http.client
 import json
 import os
 import re
+import resource as limits
 import socket
 import subprocess
 import sys
@@ -19,6 +22,7 @@ DETAIL = {
     ("", "persistentvolumes"): ("persistentVolumeReclaimPolicy storageClassName", "phase"),
     (SNAP, "volumesnapshots"): ("", "boundVolumeSnapshotContentName readyToUse"),
     (SNAP, "volumesnapshotcontents"): ("deletionPolicy driver", "readyToUse"),
+    ("", "pods"): ("", ""),
     ("apps", "statefulsets"): ("", ""),
     ("apiextensions.k8s.io", "customresourcedefinitions"): ("group scope", ""),
 }
@@ -46,6 +50,21 @@ def project(item, resource):
     raw = item["spec"]
     spec = pick(raw, fields)
     obj.update(spec=spec, status=pick(item.get("status", {}), status))
+    if key == ("", "persistentvolumeclaims"):
+        request = raw.get("resources", {}).get("requests", {})
+        spec["requested"] = request.get("storage", "")
+    if key in (("", "persistentvolumes"), ("", "persistentvolumeclaims")):
+        source = raw if key[1] == "persistentvolumes" else item.get("status", {})
+        spec["size"] = source.get("capacity", {}).get("storage", "")
+    if key == ("", "pods"):
+        spec["claims"] = []
+        for volume in raw.get("volumes", []):
+            if "persistentVolumeClaim" in volume:
+                spec["claims"].append(volume["persistentVolumeClaim"]["claimName"])
+            if "ephemeral" in volume:
+                spec["claims"].append(meta["name"] + "-" + volume["name"])
+        return obj
+
     for name in ("claimRef", "volumeSnapshotRef", "dataSource", "dataSourceRef"):
         if name in raw:
             spec[name] = pick(raw[name], IDENTITY + " apiGroup")
@@ -114,15 +133,20 @@ def discover(api, errors):
     return list(kinds.values())
 
 
-def collect(api, resource, limit):
+def collect(api, resource, limit, namespace="", selector=""):
     version, plural, kind, scope = resource
-    path = ("/api/" if version == "v1" else "/apis/") + version + "/" + plural
+    path = ("/api/" if version == "v1" else "/apis/") + version
+    if scope and namespace:
+        path += "/namespaces/" + namespace
+    path += "/" + plural
     accept = "application/json" if (version.rpartition("/")[0], plural) in DETAIL else META
     token = revision = ""
     seen = set()
     items = []
     while True:
         query = urlencode({"limit": limit, "continue": token})
+        if selector:
+            query += "&" + urlencode({"labelSelector": selector})
         page = api.read(path + "?" + query, accept)
         expected = "PartialObjectMetadataList" if accept == META else kind + "List"
         if page["kind"] != expected:
@@ -138,6 +162,8 @@ def collect(api, resource, limit):
             raise ValueError("bad items")
         for obj in entries:
             projected = project(obj, resource)
+            if scope and namespace and projected["metadata"]["namespace"] != namespace:
+                raise ValueError("wrong namespace")
             if not projected["metadata"].get("uid"):
                 raise ValueError("missing UID")
             if any(not owner.get("uid") for owner in projected["metadata"]["ownerReferences"]):
@@ -154,54 +180,173 @@ def collect(api, resource, limit):
         seen.add(token)
 
 
-def export(api, limit=500):
+SHORT = {"cm": "configmaps", "pvc": "persistentvolumeclaims", "ns": "namespaces",
+         "pv": "persistentvolumes", "crd": "customresourcedefinitions"}
+FAILURES = (OSError, ValueError, KeyError, TypeError, http.client.HTTPException)
+
+
+def validate_namespace(name):
+    if not re.fullmatch("[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?", name):
+        raise ValueError("invalid namespace")
+    return name
+
+
+def matches(kind, resource):
+    version, plural, singular, _ = resource
+    if kind in SHORT:
+        return plural == SHORT[kind] and (version == "v1" or kind == "crd")
+    return kind.lower() in (plural, singular.lower())
+
+
+def scope_of(request, resources, namespace):
+    if request.filename or request.prune:
+        return request.namespace or ""
+    scopes = set()
+    for target in request.targets:
+        parts = target.split("/")
+        candidates = [r for r in resources if matches(parts[0], r)]
+        if len(candidates) != 1 or not candidates[0][3]:
+            return ""
+        scopes.add(parts[1] if len(parts) == 3 else namespace)
+    return scopes.pop() if len(scopes) == 1 else ""
+
+
+def select(api, raw, kind, selector, namespace):
+    choices = [r for r in raw["discovery"] if matches(kind, r)]
+    if len(choices) != 1 or not choices[0][3]:
+        raise ValueError("selector needs one known namespaced resource")
+    page = collect(api, choices[0], 500, validate_namespace(namespace), selector)
+    if not page["items"]:
+        raise ValueError("selector matched no objects")
+    return ["uid/" + item["metadata"]["uid"] for item in page["items"]]
+
+
+def namespace_page(api, name):
+    obj = api.read("/api/v1/namespaces/" + name)
+    item = project(obj, ("v1", "namespaces", "Namespace", False))
+    if item["metadata"]["name"] != name or obj["kind"] != "Namespace":
+        raise ValueError("wrong namespace")
+    return dict(apiVersion="v1", resource="namespaces", kind="Namespace", namespaced=False,
+                metadata={"resourceVersion": obj["metadata"]["resourceVersion"], "continue": ""},
+                items=[item], count="1")
+
+
+def export(api, limit=500, request=None, namespace=""):
     errors = []
     resources = discover(api, errors)
-    expected = []
-    lists = []
+    scope = namespace if request is None else scope_of(request, resources, namespace)
+    if scope:
+        validate_namespace(scope)
+    fallback = ""
+    if request and len(request.targets) == 1:
+        parts = request.targets[0].split("/")
+        if len(parts) == 2 and parts[0].lower() in ("ns", "namespace", "namespaces"):
+            fallback = validate_namespace(parts[1])
+
+    expected, lists, unavailable = [], [], []
     for resource in resources:
-        name = "/".join(resource[:2])
-        # These are computed health checks without persistent identities.
+        version, plural, kind, scoped = resource
+        name = version + "/" + plural
+        # These health checks have no persistent identity.
         if name == "v1/componentstatuses":
-            try:
-                api.read("/api/v1/componentstatuses", META)
-            except (OSError, ValueError, http.client.HTTPException):
-                print("v1/componentstatuses unavailable (virtual health checks)", file=sys.stderr)
+            continue
+        if scope and not scoped and name not in ("v1/namespaces", "v1/persistentvolumes") and (
+                version.partition("/")[0], plural) != (SNAP, "volumesnapshotcontents"):
             continue
         expected.append(name)
         try:
-            lists.append(collect(api, resource, limit))
-        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException) as problem:
+            if scope and name == "v1/namespaces":
+                lists.append(namespace_page(api, scope))
+            else:
+                lists.append(collect(api, resource, limit, scope))
+        except FAILURES as problem:
+            if str(problem) == "HTTP 403" and scope:
+                unavailable.append(name)
+                continue
             detail = "invalid or incomplete list"
             if type(problem) is ValueError and (str(problem).startswith("HTTP ") or
                                                 str(problem) in {"missing UID", "missing owner UID"}):
                 detail = str(problem)
             errors.append(name + " " + detail)
+            # A Namespace can own objects elsewhere. Show local losses,
+            # but keep the global failure even if the local read succeeds.
+            if fallback and detail == "HTTP 403":
+                try:
+                    if name == "v1/namespaces":
+                        lists.append(namespace_page(api, fallback))
+                    elif scoped:
+                        lists.append(collect(api, resource, limit, fallback))
+                except FAILURES:
+                    pass
     if discover(api, errors) != resources:
         errors.append("discovery changed during export")
-    return dict(kind="ClaimInventory", apiVersion="claimloss/v1", expected=expected, lists=lists, errors=errors)
+    return dict(kind="ClaimInventory", apiVersion="claimloss/v2", namespace=scope,
+                expected=expected, lists=lists, errors=errors, unavailable=unavailable, discovery=resources)
 
 
-def main():
-    if len(sys.argv) != 1:
-        raise SystemExit("Use inventory > inventory.json with an explicit KUBECONFIG")
-    if not os.environ.get("KUBECONFIG"):
-        raise SystemExit("Set KUBECONFIG to the intended cluster configuration")
+def current():
+    fields = ["{.current-context}", "{.clusters[0].cluster.server}", "{.contexts[0].context.namespace}"]
+    command = ["kubectl", "config", "view", "--minify", "-o", "jsonpath=" + '{"\\n"}'.join(fields)]
+    context, server, namespace = subprocess.check_output(command, text=True, timeout=15).split("\n")
+    if not context.isprintable() or not server.isprintable() or not server.startswith(("https://", "http://")):
+        raise ValueError("invalid current context or server")
+    return context, server, validate_namespace(namespace or "default")
+
+
+def serve(context, server):
+    # The launcher owns the write end of stdin. Even SIGKILL closes it.
     with tempfile.TemporaryDirectory() as folder:
         path = folder + "/api"
-        command = ["kubectl", "proxy", "--unix-socket=" + path, "--reject-methods=POST,PUT,PATCH,DELETE,CONNECT"]
-        with subprocess.Popen(command, stdout=subprocess.DEVNULL) as proxy:
+        command = ["kubectl", "--context=" + context, "--server=" + server, "proxy",
+                   "--unix-socket=" + path, "--reject-methods=^(POST|PUT|PATCH|DELETE|CONNECT)$"]
+        with subprocess.Popen(command, stdout=subprocess.DEVNULL, stdin=subprocess.DEVNULL) as proxy:
             try:
-                for _ in range(150):
+                for _ in range(300):
                     if os.path.exists(path):
-                        break
+                        print(path, flush=True)
+                        sys.stdin.buffer.read(1)
+                        return
                     if proxy.poll() is not None:
-                        raise SystemExit("kubectl proxy failed")
-                    time.sleep(0.1)
-                inventory = export(Proxy(path))
+                        break
+                    time.sleep(0.02)
+                raise RuntimeError("kubectl proxy failed")
             finally:
                 if proxy.poll() is None:
                     proxy.terminate()
+                    try:
+                        proxy.wait(5)
+                    except subprocess.TimeoutExpired:
+                        proxy.kill()
+
+
+@contextmanager
+def connection(context, server):
+    command = [sys.executable, "-I", __file__, "--serve", context, server]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          start_new_session=True, text=True) as child:
+        try:
+            path = child.stdout.readline().rstrip("\n")
+            if not path:
+                raise RuntimeError("kubectl proxy failed")
+            yield Proxy(path)
+        finally:
+            child.stdin.close()
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--serve":
+        serve(*sys.argv[2:])
+        return 0
+    parser = argparse.ArgumentParser(description="Print a private claimloss inventory to stdout.")
+    parser.add_argument("-n", "--namespace", default="", help="only preview namespaced targets here")
+    args = parser.parse_args()
+    if not os.environ.get("KUBECONFIG"):
+        raise ValueError("Set KUBECONFIG to the intended cluster configuration")
+    context, server, default = current()
+    print(f"Context {context}  Server {server}", file=sys.stderr)
+    with connection(context, server) as api:
+        inventory = export(api, namespace=args.namespace)
+    inventory.update(context=context, server=server, defaultNamespace=default)
     json.dump(inventory, sys.stdout, separators=(",", ":"))
     for error in inventory["errors"]:
         print(error, file=sys.stderr)
@@ -209,4 +354,9 @@ def main():
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    limits.setrlimit(limits.RLIMIT_CORE, (0, 0))
+    try:
+        sys.exit(main())
+    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+        print(f"Unknown. {error}", file=sys.stderr)
+        sys.exit(3)
