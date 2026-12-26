@@ -1,0 +1,125 @@
+#![targets("x86_64-linux")]
+#![dialect(Rust)]
+
+mod graph;
+mod input;
+mod report;
+
+use claims::{Evidence, Row};
+use coilson::Json;
+use std::{env, fs};
+
+const USAGE: &str = "usage: claimloss -f inventory.json namespace/NAME | KIND/NAMESPACE/NAME | uid/UID ...";
+const CLAIM: &str = "PersistentVolumeClaim";
+const VOLUME: &str = "PersistentVolume";
+const SPACE: &str = "Namespace";
+const SNAP: &str = "snapshot.storage.k8s.io";
+const SHOT: &str = "VolumeSnapshot";
+const CONTENT: &str = "VolumeSnapshotContent";
+const DEFINITION: &str = "apiextensions.k8s.io";
+const CRD: &str = "CustomResourceDefinition";
+const UNKNOWN: u8 = 3;
+
+type Checked<T> = Result<T, String>;
+
+struct Object<'a> {
+    raw: &'a Json,
+    meta: &'a Json,
+    group: &'a str,
+    kind: &'a str,
+    name: &'a str,
+    space: &'a str,
+    uid: &'a str,
+}
+
+struct Audit {
+    checks: Vec<Evidence>,
+    issues: Vec<String>,
+}
+
+fn main() -> u8 {
+    let Ok(args) = env::try_args() else { return 64; };
+    let args: Vec<String> = args.skip(1).collect();
+    if args.len() < 3 || args[0] != "-f" {
+        eprintln!("{}", USAGE);
+        return 64;
+    }
+
+    match preview(&args[1], &args[2..]) {
+        Ok(code) => code,
+        Err(problem) => {
+            eprintln!("Unknown. {}", problem);
+            UNKNOWN
+        }
+    }
+}
+
+fn preview(path: &str, targets: &[String]) -> Checked<u8> {
+    let bytes = fs::read(path).map_err(|_| String::from("Cannot read inventory."))?;
+    let raw = strict::strict(&bytes).ok_or_else(|| String::from("Invalid or duplicate JSON, or reader limit."))?;
+    let mut audit = Audit { checks: Vec::new(), issues: Vec::new() };
+    let objects = input::inventory(&raw, &mut audit)?;
+    let rows = graph::resolve(&objects, targets, &mut audit)?;
+    let marks = claims::closure(&rows);
+    let mut indices = Vec::new();
+    for (i, obj) in objects.iter().enumerate() {
+        if obj.is("", CLAIM) {
+            indices.push(i);
+        }
+    }
+    let removed = claims::affected(&indices, &marks);
+    let code = report::show(&objects, &rows, &marks, &removed, &mut audit);
+    for issue in &audit.issues {
+        eprintln!("Unknown. {}", issue);
+    }
+    if !claims::complete(&audit.checks) || !audit.issues.is_empty() {
+        return Ok(UNKNOWN);
+    }
+    if code == 0 {
+        println!("Nothing is lost under the background claim rule.");
+    }
+    Ok(code)
+}
+
+impl Audit {
+    fn gap(&mut self, problem: String) {
+        self.checks.push((false, false, false));
+        self.issues.push(problem);
+    }
+}
+
+impl<'a> Object<'a> {
+    fn is(&self, group: &str, kind: &str) -> bool {
+        self.group == group && self.kind == kind
+    }
+
+    fn field(&self, section: &str, field: &str) -> &'a str {
+        self.raw.get(section).map_or("", |obj| text(obj, field))
+    }
+
+    fn label(&self) -> String {
+        if self.space.is_empty() {
+            return format!("{}/{}", self.kind, self.name);
+        }
+        format!("{}/{}/{}", self.kind, self.space, self.name)
+    }
+}
+
+fn text<'a>(obj: &'a Json, key: &str) -> &'a str {
+    match obj.get(key) {
+        Some(Json::String(s)) => s.as_str(),
+        _ => "",
+    }
+}
+
+fn required<'a>(obj: &'a Json, key: &str) -> Checked<&'a str> {
+    let value = text(obj, key);
+    if value.is_empty() || value.bytes().any(|b| b < 33 || b > 126) {
+        return Err(format!("Missing or invalid {}.", key));
+    }
+    Ok(value)
+}
+
+fn group(version: &str) -> &str {
+    version.split_once('/').map_or("", |(g, _)| g)
+}

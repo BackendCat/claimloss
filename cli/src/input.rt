@@ -1,0 +1,102 @@
+use super::*;
+
+const FORMAT: &str = "ClaimInventory";
+const CORE: [&str; 3] = ["v1/namespaces", "v1/persistentvolumeclaims", "v1/persistentvolumes"];
+
+pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>>> {
+    let mut objects = Vec::new();
+    if text(raw, "kind") != FORMAT {
+        audit.gap(String::from("Raw export lacks discovery and page evidence. Run inventory."));
+        if let Some(Json::Array(items)) = raw.get("items") {
+            for item in items {
+                objects.push(object(item)?);
+            }
+        } else {
+            objects.push(object(raw)?);
+        }
+        return Ok(objects);
+    }
+    if text(raw, "apiVersion") != "claimloss/v1" {
+        return Err(String::from("Unknown inventory version."));
+    }
+    for error in array(raw, "errors")? {
+        let Json::String(message) = error else { return Err(String::from("Bad export error.")); };
+        audit.gap(format!("Export failed for {:?}", message));
+    }
+
+    let lists = array(raw, "lists")?;
+    let mut pending = Vec::new();
+    for id in array(raw, "expected")? {
+        let Json::String(name) = id else { return Err(String::from("Bad discovery list.")); };
+        if pending.contains(&name.as_str()) {
+            return Err(String::from("Repeated resource in discovery."));
+        }
+        pending.push(name.as_str());
+    }
+    for name in CORE {
+        if !pending.contains(&name) {
+            audit.gap(format!("Discovery lacks {}.", name));
+        }
+    }
+    for list in lists {
+        let version = required(list, "apiVersion")?;
+        let resource = required(list, "resource")?;
+        let id = format!("{}/{}", version, resource);
+        let Some(pos) = pending.iter().position(|key| *key == id.as_str()) else {
+            return Err(format!("Unexpected or repeated list {}.", id));
+        };
+        pending.swap_remove(pos);
+        let kind = required(list, "kind")?;
+        let Some(Json::Bool(scoped)) = list.get("namespaced") else {
+            return Err(format!("Missing scope for {}.", id));
+        };
+        match id.as_str() {
+            "v1/namespaces" if kind != SPACE || *scoped => return Err(id),
+            "v1/persistentvolumes" if kind != VOLUME || *scoped => return Err(id),
+            "v1/persistentvolumeclaims" if kind != CLAIM || !*scoped => return Err(id),
+            _ => {}
+        }
+
+        let items = array(list, "items")?;
+        let meta = metadata(list)?;
+        let finished = matches!(meta.get("continue"), Some(Json::String(value)) if value.is_empty())
+            && meta.get("remainingItemCount").is_none() && text(list, "count") == format!("{}", items.len());
+        let listed = !text(meta, "resourceVersion").is_empty();
+        audit.checks.push((listed, true, finished));
+        if !finished || !listed {
+            audit.gap(format!("Unfinished list {}.", id));
+        }
+        for item in items {
+            let obj = object(item)?;
+            if obj.kind != kind || text(item, "apiVersion") != version || *scoped == obj.space.is_empty() {
+                return Err(format!("Object disagrees with {}.", id));
+            }
+            objects.push(obj);
+        }
+    }
+    for id in pending {
+        audit.gap(format!("Missing list {}.", id));
+    }
+    Ok(objects)
+}
+
+fn array<'a>(obj: &'a Json, field: &str) -> Checked<&'a [Json]> {
+    match obj.get(field) {
+        Some(Json::Array(values)) => Ok(values.as_slice()),
+        _ => Err(format!("Expected array {}.", field)),
+    }
+}
+
+fn metadata(raw: &Json) -> Checked<&Json> {
+    raw.get("metadata").ok_or_else(|| String::from("Missing metadata."))
+}
+
+fn object(raw: &Json) -> Checked<Object<'_>> {
+    let meta = metadata(raw)?;
+    let space = if meta.get("namespace").is_some() { required(meta, "namespace")? } else { "" };
+    let version = required(raw, "apiVersion")?;
+    let kind = required(raw, "kind")?;
+    let name = required(meta, "name")?;
+    let uid = required(meta, "uid").map_err(|_| format!("Missing UID for {}/{}/{}.", kind, space, name))?;
+    Ok(Object { raw, meta, kind, name, uid, space, group: group(version) })
+}

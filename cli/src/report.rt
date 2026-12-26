@@ -1,0 +1,8 @@
+use super::*;
+
+pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usize], audit: &mut Audit) -> u8 {
+    for &i in removed {
+        println!("Claim {}/{} removed", objects[i].space, objects[i].name);
+    }
+    if removed.is_empty() { 0 } else { 1 }
+}

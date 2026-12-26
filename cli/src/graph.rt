@@ -1,0 +1,104 @@
+use super::*;
+use std::collections::BTreeMap;
+
+pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) -> Checked<Vec<Row>> {
+    let mut uids = BTreeMap::new();
+    let mut spaces = BTreeMap::new();
+    let mut definitions = BTreeMap::new();
+    let mut names = BTreeMap::new();
+    let mut rows: Vec<Row> = Vec::new();
+    for (i, obj) in objects.iter().enumerate() {
+        if uids.insert(String::from(obj.uid), i).is_some() ||
+            names.insert((String::from(obj.group), obj.label()), i).is_some() {
+            return Err(format!("Duplicate UID or identity for {}.", obj.label()));
+        }
+        if obj.is("", SPACE) {
+            spaces.insert(String::from(obj.name), i);
+        }
+        if obj.is(DEFINITION, CRD) {
+            let spec = obj.raw.get("spec").ok_or_else(|| String::from("Missing CRD spec."))?;
+            let group = required(spec, "group")?;
+            let kind = spec.get("names").ok_or_else(|| String::from("Missing CRD names."))?;
+            definitions.insert((String::from(group), String::from(required(kind, "kind")?)), i);
+        }
+        if obj.meta.get("deletionTimestamp").is_some() {
+            audit.gap(format!("{} already terminating.", obj.label()));
+        }
+        rows.push((false, Vec::new(), Vec::new()));
+    }
+
+    for target in targets {
+        let mut found = None;
+        for (i, obj) in objects.iter().enumerate() {
+            if matches_target(target, obj) {
+                if found.is_some() {
+                    return Err(format!("Ambiguous target {:?}. Use uid/UID.", target));
+                }
+                found = Some(i);
+            }
+        }
+        let index = found.ok_or_else(|| format!("Target {:?} missing.", target))?;
+        rows[index].0 = true;
+    }
+
+    for (i, obj) in objects.iter().enumerate() {
+        let row = &mut rows[i];
+        if !obj.space.is_empty() {
+            if let Some(parent) = spaces.get(&String::from(obj.space)) {
+                row.1.push(*parent);
+            } else {
+                audit.gap(format!("Missing namespace {}.", obj.space));
+            }
+        }
+        if let Some(parent) = definitions.get(&(String::from(obj.group), String::from(obj.kind))) {
+            row.1.push(*parent);
+        }
+
+        let Some(refs) = obj.meta.get("ownerReferences") else { continue; };
+        let Json::Array(owners) = refs else { return Err(format!("Invalid owners of {}.", obj.label())); };
+        for owner in owners {
+            let uid = required(owner, "uid")?;
+            let Some(&index) = uids.get(&String::from(uid)) else {
+                audit.gap(format!("Unresolved owner UID {} of {}.", uid, obj.label()));
+                row.2.push(objects.len());
+                continue;
+            };
+            let parent = &objects[index];
+            if !parent.is(group(required(owner, "apiVersion")?), required(owner, "kind")?)
+                || parent.name != required(owner, "name")? {
+                return Err(format!("Owner identity mismatch for {}.", obj.label()));
+            }
+            if !parent.space.is_empty() && parent.space != obj.space {
+                audit.gap(format!("Invalid owner scope for {}.", obj.label()));
+                if obj.space.is_empty() {
+                    row.2.push(objects.len());
+                }
+                continue;
+            }
+            row.2.push(index);
+        }
+        if !owners.is_empty() && row.2.is_empty() {
+            row.0 = true;
+        }
+    }
+    Ok(rows)
+}
+
+fn matches_target(target: &str, obj: &Object<'_>) -> bool {
+    if let Some(uid) = target.strip_prefix("uid/") {
+        return uid == obj.uid;
+    }
+    let Some((kind, path)) = target.split_once('/') else { return false; };
+    let same_kind = match kind {
+        "pvc" => obj.is("", CLAIM),
+        "pv" => obj.is("", VOLUME),
+        "ns" => obj.is("", SPACE),
+        "cm" => obj.is("", "ConfigMap"),
+        "crd" => obj.is(DEFINITION, CRD),
+        _ => kind.eq_ignore_ascii_case(obj.kind),
+    };
+    if obj.space.is_empty() {
+        return same_kind && path == obj.name;
+    }
+    same_kind && path == format!("{}/{}", obj.space, obj.name)
+}
