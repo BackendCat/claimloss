@@ -18,6 +18,12 @@ FAULTS = [
     ("cli/src/report.rt", 'text(reference, "uid") == obj.uid &&', ""),
     ("cli/src/prune.rt", "if after.contains(&id)", "if !after.contains(&id)"),
     ("cli/src/main.rt", "const UNKNOWN: u8 = 3;", "const UNKNOWN: u8 = 0;"),
+    (CORE, "if severity != 0", "if severity > 1"),
+    ("claimloss", "return code if code >= 0 else 3", "return 0"),
+    ("inventory", "if run.returncode:\n        raise ValueError(\"kubectl could not", "if run.returncode > 1:\n        raise ValueError(\"kubectl could not"),
+    ("inventory", 'get("medium") != "Memory"', 'get("medium") == "Memory"'),
+    ("cli/src/main.rt", "obj.space == claim.space", "obj.space != claim.space"),
+    ("cli/src/main.rt", "audit.scope.is_empty() && audit.issues", "audit.issues"),
 ]
 
 if __name__ == "__main__":
