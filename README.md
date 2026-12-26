@@ -31,7 +31,7 @@ The suggested command checks the IDs (UIDs) of the volume and its bound claim an
 The proved build is for x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
-[Set `file`](docs/portable.md#download-and-check) for these downloads and run
+[Set `file`](docs/portable.md#download-and-check), run `gh auth login`, then
 `gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.3.1 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
 
 ### Proved build
