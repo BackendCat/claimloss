@@ -1,6 +1,6 @@
 # Before a prune
 
-Flux, Argo CD and CI jobs delete what is no longer in a folder. `--prune before after` asks what such a step takes along:
+With pruning enabled, Flux, Argo CD or CI can delete absent objects. Preview the losses.
 
 ```sh
 claimloss --inventory cluster.json --prune rendered/before rendered/after
