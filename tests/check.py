@@ -70,6 +70,38 @@ def item(raw, name):
 
 
 class Preview(unittest.TestCase):
+    def test_definition(self):
+        raw = inventory()
+        definition = obj("CustomResourceDefinition", "books.demo.dev", "", "apiextensions.k8s.io/v1",
+                         spec=dict(group="demo.dev", names=dict(kind="Book")))
+        book = obj("Book", "b", "lab", "demo.dev/v1")
+        raw[LIST].extend([resources("customresourcedefinitions", definition), resources("books", book)])
+        raw["expected"].extend(["apiextensions.k8s.io/v1/customresourcedefinitions", "demo.dev/v1/books"])
+        item(raw, PVC)["metadata"]["ownerReferences"] = [ref(book)]
+        self.assertIn("Book/lab/b", self.preview(raw, 2, "crd/books.demo.dev"))
+        book["metadata"]["finalizers"] = ["demo.dev/hold"]
+        self.assertIn("lab/solo", self.preview(raw, 3, "crd/books.demo.dev"))
+
+    def test_owner_scope(self):
+        raw = inventory()
+        spaces = page(raw, "namespaces")
+        spaces["items"].append(obj("Namespace", "elsewhere", ""))
+        spaces["count"] = "2"
+        page(raw, MAP)["items"][0]["metadata"]["namespace"] = "elsewhere"
+        out = self.preview(raw, 3, "cm/lab/b")
+        self.assertIn("invalid owner scope", out)
+        self.assertNotIn("direct deletion", out)
+        item(raw, PVC)["metadata"]["ownerReferences"][0]["name"] = "replacement"
+        self.preview(raw, 3, "cm/lab/b")
+
+    def test_cycle(self):
+        raw = inventory()
+        a, b = page(raw, MAP)["items"]
+        a["metadata"]["ownerReferences"] = [ref(b)]
+        b["metadata"]["ownerReferences"] = [ref(a)]
+        self.assertIn("lab/shared", self.preview(raw, 2, "cm/lab/a"))
+        self.assertNotIn("lab/solo", self.preview(raw, 1, "pvc/lab/shared"))
+
     def test_prune(self):
         with tempfile.TemporaryDirectory() as folder:
             old = Path(folder) / "before"

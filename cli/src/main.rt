@@ -43,6 +43,11 @@ struct Audit {
 fn main() -> u8 {
     let Ok(args) = env::try_args() else { return 64; };
     let args: Vec<String> = args.skip(1).collect();
+    if args.len() == 1 && (args[0] == "--help" || args[0] == "-h") {
+        println!("{}", USAGE);
+        println!("Preview background deletion. 0 clear, 1 affected, 2 disk deletion requested, 3 unknown, 64 usage.");
+        return 64;
+    }
     if args.len() < 3 || args[0] != "-f" {
         eprintln!("{}", USAGE);
         return 64;
@@ -85,6 +90,9 @@ fn preview(path: &str, targets: &[String]) -> Checked<u8> {
 
 impl Audit {
     fn gap(&mut self, problem: String) {
+        if self.issues.contains(&problem) {
+            return;
+        }
         self.checks.push((false, false, false));
         self.issues.push(problem);
     }
