@@ -62,7 +62,7 @@ kubectl claimloss --context staging -f folder/
 helm get manifest web -n shop | kubectl claimloss -n shop -f -
 ```
 
-Check the context and server. One call previews all its targets together.
+Check the context and server. One call previews all its targets together. The last line shows what `helm uninstall web` could lose, and it also counts claims marked `helm.sh/resource-policy: keep`, which Helm leaves in place.
 
 Stuck in `Terminating`? Before forcing deletion, ask about the claim for the command that can still [save the disk](docs/terminating.md). Standard error names blockers.
 
@@ -77,7 +77,7 @@ Stuck in `Terminating`? Before forcing deletion, ask about the claim for the com
 
 Stop on any nonzero exit. Recheck just before deleting.
 
-Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders. Use `-n NAME` for omitted namespaces.
+Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders for Flux, Argo CD or CI. Use `-n NAME` for omitted namespaces.
 
 ## What it knows
 

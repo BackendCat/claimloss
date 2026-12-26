@@ -18,7 +18,7 @@ printf 'resources: [all.yaml]\n' > kustomization.yaml
 kubectl kustomize . > ../rendered/after/all.yaml
 ```
 
-[`helm template -n shop`](https://github.com/helm/helm/blob/v3.19.2/pkg/action/install.go#L277-L298) sets `.Release.Namespace`. [Helm prints the rendered manifests](https://github.com/helm/helm/blob/v3.19.2/cmd/helm/template.go#L97-L100), so a chart can leave out `metadata.namespace`. If both folders use `shop` for such objects, run
+A chart rendered with `helm template -n shop` can leave out `metadata.namespace`. If both folders use `shop` for such objects, run
 
 ```sh
 claimloss --inventory cluster.json -n shop --prune rendered/before rendered/after
