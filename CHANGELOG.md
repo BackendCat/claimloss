@@ -1,5 +1,11 @@
 # Changes
 
+## 0.2.1 - 2026-12-26
+
+- Add optional unproved archives for Apple silicon, Intel Macs, ARM64 Linux
+  and older x86-64 Linux processors. See [installation](docs/portable.md).
+- The proved x86-64 Linux archive ships independently.
+
 ## 0.2.0
 
 - If a claim, volume or namespace is already terminating, notes on standard error say what holds it and what goes when that ends. This works with saved inventories too. Standard output, exit codes and the inventory format stay the same.

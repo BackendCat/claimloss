@@ -4,14 +4,12 @@
 
 [![proved build](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml)
 [![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
-[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
+[![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 This is not a Kubernetes project, and the Kubernetes project does not endorse it.
 
 ## Example
-
-Try the included sample offline.
 
 <!-- output of the next script -->
 ```text
@@ -24,11 +22,17 @@ Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. The disk goes too
   kubectl --context=example patch pv metrics-data --type=json -p='[...
 ```
 
-The last line, cut here, sets the policy of that one volume to `Retain`. claimloss prints it and never runs it.
+The shortened command sets that volume to `Retain`. claimloss only prints it.
 
 ## Install
 
-Linux x86-64, Python 3.10+, kubectl for live use.
+The proved build is for x86-64 Linux with AVX2.
+[Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
+Unproved means this build lacks Rattle's compiler proof.
+
+### Proved build
+
+Python 3.10+. For live checks install kubectl.
 
 <!-- script -->
 ```sh
@@ -40,7 +44,7 @@ curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.1/clai
 ```
 <!-- status 2 -->
 
-Then put the folder on your PATH: `export PATH="$PWD:$PATH"`. kubectl finds the plugin there. Keep its files together.
+For kubectl, keep the files together and run `export PATH="$PWD:$PATH"`.
 
 ## Use
 
@@ -91,7 +95,7 @@ These can still take data after a 0:
 
 It can also say too much: it names a claim that Helm keeps by `helm.sh/resource-policy: keep`, and `Delete` on a volume without a provisioner may delete nothing. It assumes background deletion, the default of kubectl. OpenShift is not tested.
 
-It keeps all lists in memory. On one Linux builder a saved inventory of 5,000 claims, 5,000 bound volumes and 5,000 Pods took 0.25 seconds and 44 MiB. Fetching the inventory takes extra time.
+A saved inventory with 5,000 claims, volumes and Pods each took 0.25 seconds and 44 MiB on Linux. All lists stay in memory.
 
 ## What is proved
 
