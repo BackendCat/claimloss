@@ -34,6 +34,11 @@ and process exit are tested separately. No proof covers that whole path.
 | Interrupting the launcher leaves no live inventory file. Its helper cleans up the socket when the pipe closes. | tests | [interrupt](../tests/lab/interrupt.py) |
 | The two archive variants carry identical engines and launchers. The manual one adds the kubectl link. | tests | [contents](../tests/package.py) |
 
+A claim or snapshot that goes only through CRD instance cleanup is
+still shown. The program also returns 3. On Kubernetes 1.38.0 a test
+claim disappeared promptly in one trial and stayed past two minutes in
+another. See test_definition and controllers.definition.
+
 ## Which gaps matter
 
 With namespaced roots in one namespace, valid

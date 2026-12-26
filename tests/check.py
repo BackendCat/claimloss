@@ -78,7 +78,9 @@ class Preview(unittest.TestCase):
         raw[LIST].extend([resources("customresourcedefinitions", definition), resources("books", book)])
         raw["expected"].extend(["apiextensions.k8s.io/v1/customresourcedefinitions", "demo.dev/v1/books"])
         item(raw, PVC)["metadata"]["ownerReferences"] = [ref(book)]
-        self.assertIn("Book/lab/b", self.preview(raw, 2, "crd/books.demo.dev"))
+        self.assertIn("Book/lab/b", self.preview(raw, 3, "crd/books.demo.dev"))
+        self.preview(raw, 2, "crd/books.demo.dev", "ns/lab")
+        self.preview(raw, 2, "crd/books.demo.dev", "pvc/lab/solo")
         book["metadata"]["finalizers"] = ["demo.dev/hold"]
         self.assertIn("lab/solo", self.preview(raw, 3, "crd/books.demo.dev"))
 

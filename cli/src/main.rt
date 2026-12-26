@@ -94,6 +94,26 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
         }
         rows.pop();
     }
+    // The API can disappear before the collector sees the last instance.
+    // Keep the prediction but check which storage losses depend on that step.
+    if objects.iter().enumerate().any(|(i, obj)| marks[i] && obj.is(DEFINITION, CRD)) {
+        let mut without = Vec::new();
+        for row in &rows {
+            let mut enclosing = Vec::new();
+            for &parent in &row.1 {
+                if !objects[parent].is(DEFINITION, CRD) {
+                    enclosing.push(parent);
+                }
+            }
+            without.push((row.0, enclosing, row.2.clone()));
+        }
+        let other = claims::closure(&without);
+        for (i, obj) in objects.iter().enumerate() {
+            if (obj.is("", CLAIM) || obj.is(SNAP, SHOT)) && marks[i] && !other[i] {
+                audit.gap(format!("{} depends on CRD cleanup. Loss can be delayed after its owner API disappears.", obj.label()));
+            }
+        }
+    }
     let removed = claims::affected(&indices, &marks);
     let code = report::show(&objects, &rows, &marks, &removed, &mut audit);
     if !audit.issues.is_empty() {

@@ -106,13 +106,14 @@ An incorrect UID join before that calculation can still mislead.
 
 ## Limits
 
-Use background deletion. Lists can race. A policy records intent.
+Use background deletion. Lists can race. CRD cleanup can delay loss. A policy records intent.
 Finalizers, provisioning and operators can change the outcome. A Pod
 reference says nothing about actual I/O. Check a restore before acting.
 Large inventories can exhaust memory. Unproved builds lack proof checks.
 
-Five loopback runs of `kubectl claimloss ns/bulk` with 5,000 ConfigMaps
-on Kubernetes 1.38.0 and AMD EPYC 9575F took 0.274 to 0.355 seconds.
+Five loopback runs of `kubectl claimloss ns/bulk` with 5,000 objects
+(4,771 added ConfigMaps) on Kubernetes 1.38.0 and AMD EPYC 9575F took
+0.268 to 0.299 seconds. See [bench.py](tests/lab/bench.py).
 Remote lists add network delay.
 
 ## Compared to

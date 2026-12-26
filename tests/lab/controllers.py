@@ -85,6 +85,8 @@ def preview(target, status, text):
     run = subprocess.run(["kubectl", "claimloss", "-n", LAB, target], timeout=35,
                          capture_output=True, text=True)
     assert run.returncode == status and text in run.stdout, run
+    if target.startswith("crd/"):
+        assert "depends on CRD cleanup" in run.stderr, run
     print(target, run.returncode, text)
 
 
@@ -133,6 +135,8 @@ def storage():
 
 
 def definition():
+    create(BASE, "Namespace", "library")
+    claims = BASE + "/library/persistentvolumeclaims"
     kind = "Notebook"
     names = dict(kind=kind, plural="notebooks", singular="notebook")
     schema = dict(openAPIV3Schema=dict(type="object"))
@@ -140,13 +144,20 @@ def definition():
     create(DEFS, "CustomResourceDefinition", "notebooks.lab.example",
            dict(group="lab.example", names=names, scope="Namespaced", versions=versions), "apiextensions.k8s.io/v1")
     time.sleep(12)
-    parent = create("/apis/lab.example/v1/namespaces/checks/notebooks", kind, "journal", None, "lab.example/v1")
-    create(CLAIMS, PVC, "journal", SPEC, ownerReferences=[ref(parent)])
+    parent = create("/apis/lab.example/v1/namespaces/library/notebooks", kind, "journal", None, "lab.example/v1")
+    create(claims, PVC, "journal", SPEC, ownerReferences=[ref(parent)])
     time.sleep(6)
-    preview("crd/notebooks.lab.example", 1, "Claim checks/journal")
+    preview("crd/notebooks.lab.example", 3, "Claim library/journal")
     delete(DEFS + "/notebooks.lab.example")
     absent(DEFS, "notebooks.lab.example")
-    absent(CLAIMS, "journal")
+    for _ in range(40):
+        claim = find(claims, "journal")
+        if claim is None:
+            print("journal removed")
+            return
+        time.sleep(1)
+    assert claim["metadata"]["ownerReferences"][0]["uid"] == parent["metadata"]["uid"]
+    print("journal still present at 40s with the vanished owner")
 
 
 def snapshots():
