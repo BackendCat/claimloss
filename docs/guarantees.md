@@ -14,7 +14,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | Good inventories get both kinds of answer. A wrong name or a cut list never gives 0 | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py) |
 | With `--max-age`, only a valid UTC collection start within the requested interval can give 0 | tests | [test_age_boundary, test_age_requires_export_time, test_age_and_losses](../tests/check.py) |
 | In both `--prune` folders, only an explicit `-n` supplies a missing namespace for a namespaced kind. Cluster objects stay unqualified | tests | test_prune_namespace in [offline](../tests/check.py) and [live](../tests/live.py) checks |
-| The live command names context and server, asks kubectl for the targets, and hands on the exit status | tests | [live](../tests/live.py) |
+| kubectl resolves live targets. `--prune` compares folders locally | tests | [live](../tests/live.py) |
 | It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
 | Names `emptyDir` losses for ten Pods and counts the rest. Alone these give 4 | tests | test_scratch, test_pods, test_memory_empty_dir |
 | An unknown group beside a kept claim can give 3 | tests | test_operator |
