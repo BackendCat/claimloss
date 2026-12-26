@@ -23,6 +23,8 @@ kubectl kustomize base > rendered/after/app.yaml
 export INVENTORY=$PWD/demo.json
 for shell in bash sh; do
   status=0
+  # The runner shell expands INVENTORY.
+  # shellcheck disable=SC2016
   "$shell" -ec 'claimloss --inventory "$INVENTORY" --prune rendered/before rendered/after' > preview 2> warning || status=$?
   test "$status" = 2
   grep '^Claim demo/solo ' preview

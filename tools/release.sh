@@ -17,7 +17,10 @@ mkdir "$stage/$name"
 install -m755 "$program" "$stage/$name/claimloss-core"
 install -m755 claimloss inventory "$stage/$name/"
 ln -s claimloss "$stage/$name/kubectl-claimloss"
-install -m644 LICENSE SOURCES.md README.md examples/monitoring.json "$stage/$name/"
+install -m644 LICENSE SOURCES.md CHANGELOG.md examples/monitoring.json "$stage/$name/"
+# Point source links outside this binary distribution at the same release.
+sed -E "s@\]\(((CONTRIBUTING|docs/[^)]+|specs/[^)]+|tests/[^)]+)[^)]*)\)@](https://github.com/BackendCat/claimloss/blob/v$version/\1)@g" \
+  README.md > "$stage/$name/README.md"
 tools/licenses.sh > "$stage/$name/LICENSES-OF-OTHERS.txt"
 # Krew creates the link at install time and refuses tar symlinks.
 committed=$(git log -1 --format=%ct)

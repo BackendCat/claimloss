@@ -39,7 +39,7 @@ start kube-apiserver --audit-policy-file=audit.yaml --audit-log-path=audit.log \
   --tls-private-key-file=local.key --client-ca-file=local.crt --service-account-key-file=local.crt \
   --service-account-signing-key-file=local.key --service-account-issuer=https://kubernetes.default.svc \
   --authorization-mode=RBAC --anonymous-auth=false --service-cluster-ip-range=10.234.0.0/16
-for i in {1..16}; do
+for _ in {1..16}; do
   if ./kubectl get --raw=/readyz 2>/dev/null; then break; fi
   sleep 1
 done

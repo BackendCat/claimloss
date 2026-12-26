@@ -71,6 +71,8 @@ if __name__ == "__main__":
     assert manual == contents("-krew")
     for file in ("claimloss", "claimloss-core", "inventory"):
         assert manual[file][0] == 0o755
+    for file in ("claimloss", "inventory"):
+        assert manual[file][1] == Path(file).read_bytes()
     notices = manual["LICENSES-OF-OTHERS.txt"][1]
     assert b"rattle/third_party/" in notices and b"third_party/coilson/NOTICE" in notices
     assert manual["monitoring.json"][1] == Path("examples/monitoring.json").read_bytes()

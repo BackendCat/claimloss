@@ -19,7 +19,7 @@ Run in an empty folder with Bash. The example exits 2. Leave the printed patch a
 ```sh
 curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz
 curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz.sha256
-sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256
+sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256 &&
 tar -xzf claimloss-0.1.0-linux-x86_64.tar.gz
 cd claimloss-0.1.0-linux-x86_64
 ./claimloss --inventory monitoring.json ns/monitoring
