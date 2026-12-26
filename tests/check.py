@@ -22,7 +22,7 @@ SNAP = "snapshot.storage.k8s.io/v1"
 
 
 def obj(kind, name, space="lab", version="v1", **fields):
-    meta = dict(name=name, uid=kind + "-" + name)
+    meta = dict(name=name, uid=kind + "-" + name, ownerReferences=[])
     if space:
         meta["namespace"] = space
     return dict(apiVersion=version, kind=kind, metadata=meta, **fields)
@@ -155,6 +155,7 @@ class Preview(unittest.TestCase):
             lambda r: page(r, PVC)["metadata"].update({"continue": "more"}),
             lambda r: page(r, MAP)["items"].pop(),
             lambda r: item(r, PVC)["metadata"].pop("uid"),
+            lambda r: item(r, PVC)["metadata"].pop("ownerReferences"),
             lambda r: item(r, PVC)["metadata"]["ownerReferences"][0].pop("uid"),
             lambda r: r["errors"].append("forbidden example.io"),
             lambda r: page(r, PVC)["metadata"].pop("resourceVersion"),

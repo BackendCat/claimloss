@@ -77,15 +77,19 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
             audit.gap(format!("Unfinished list {}.", id));
         }
         let mut lengths = Vec::new();
+        let mut owners = Vec::new();
         for item in items {
             let obj = object(item)?;
             if obj.kind != kind || text(item, "apiVersion") != version || *scoped == obj.space.is_empty() {
                 return Err(format!("Object disagrees with {}.", id));
             }
             lengths.push(obj.uid.len());
+            for owner in array(obj.meta, "ownerReferences")? {
+                owners.push(text(owner, "uid").len());
+            }
             objects.push(obj);
         }
-        audit.pages[pos] = Some((text(meta, "resourceVersion").len(), token.len(), count, lengths));
+        audit.pages[pos] = Some((text(meta, "resourceVersion").len(), token.len(), count, lengths, owners));
     }
     for (pos, id) in pending.iter().enumerate() {
         if audit.pages[pos].is_none() {

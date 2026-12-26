@@ -102,8 +102,8 @@ pub fn clear(checks: &[Evidence], removed: &[usize], uncertain: bool) -> bool
 #[cfg(test)]
 mod tests;
 
-/// Byte lengths of revision and continuation, declared count and UID lengths.
-pub type Page = (usize, usize, usize, Vec<usize>);
+/// Byte lengths of revision and continuation, declared count and item and owner UID lengths.
+pub type Page = (usize, usize, usize, Vec<usize>, Vec<usize>);
 
 pub fn covered(expected: usize, pages: &[Option<Page>]) -> bool
     ensures { result ≡ specs.covered expected pages.now }
@@ -123,7 +123,7 @@ fn recorded(slot: &Option<Page>) -> bool
     ensures { result ≡ specs.recorded slot.now }
 {
     let Some(page) = slot else { return false; };
-    page.0 > 0 && page.1 == 0 && page.2 == page.3.len() && identified(&page.3)
+    page.0 > 0 && page.1 == 0 && page.2 == page.3.len() && identified(&page.3) && identified(&page.4)
 }
 
 fn identified(lengths: &[usize]) -> bool

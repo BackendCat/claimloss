@@ -157,10 +157,10 @@ listed_at (x ∷ xs) slot after h = listed_at xs slot after (grind)
 
 pub every_kind : (n : ℕ) (before : List (Option Page)) (slot : Option Page) (after : List (Option Page)) →
   covered n (before ++ (slot ∷ after)) ≡ true →
-  (p : Page) × (slot ≡ some p) × (0 < p.0) × (p.1 ≡ 0) × (p.2 ≡ length p.3) × (identified p.3 ≡ true)
+  (p : Page) × (slot ≡ some p) × (0 < p.0) × (p.1 ≡ 0) × (p.2 ≡ length p.3) × (identified p.3 ≡ true) × (identified p.4 ≡ true)
 every_kind n before none after h = absurd (false≢true (listed_at before none after (grind)))
 every_kind n before (some p) after h =
-  let e = listed_at before (some p) after (grind) in (p, refl, grind, grind, grind, grind)
+  let e = listed_at before (some p) after (grind) in (p, refl, grind, grind, grind, grind, grind)
 
 pub each_uid : (before : List ℕ) (size : ℕ) (after : List ℕ) →
   identified (before ++ (size ∷ after)) ≡ true → 0 < size

@@ -59,9 +59,9 @@ clear (e ∷ rest) (_ ∷ more) uncertain = false
 
 -- Normalized list slots follow discovery order. None means no listing.
 -- A present slot records byte lengths of revision and continuation,
--- the declared count and the byte lengths of the item UIDs.
+-- the declared count and the byte lengths of item and owner UIDs.
 abbrev pub Page : Type 0
-Page = ℕ × ℕ × ℕ × List ℕ
+Page = ℕ × ℕ × ℕ × List ℕ × List ℕ
 
 abbrev pub identified : List ℕ → Bool
 identified [] = true
@@ -69,7 +69,7 @@ identified (n ∷ rest) = ltb 0 n && identified rest
 
 abbrev pub recorded : Option Page → Bool
 recorded none = false
-recorded (some p) = ltb 0 p.0 && eqb p.1 0 && eqb p.2 (length p.3) && identified p.3
+recorded (some p) = ltb 0 p.0 && eqb p.1 0 && eqb p.2 (length p.3) && identified p.3 && identified p.4
 
 abbrev pub listed : List (Option Page) → Bool
 listed [] = true

@@ -33,9 +33,8 @@ def project(item, resource):
     version, plural, kind, namespaced = resource
     meta = item["metadata"]
     clean = pick(meta, "namespace name uid deletionTimestamp finalizers")
-    if "ownerReferences" in meta:
-        clean["ownerReferences"] = [pick(ref, IDENTITY + " blockOwnerDeletion controller")
-                                    for ref in meta["ownerReferences"]]
+    clean["ownerReferences"] = [pick(ref, IDENTITY + " blockOwnerDeletion controller")
+                                for ref in meta.get("ownerReferences", [])]
     if bool(meta.get("namespace")) != namespaced:
         raise ValueError("scope")
     obj = dict(kind=kind, apiVersion=version, metadata=clean)
