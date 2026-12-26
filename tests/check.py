@@ -500,6 +500,13 @@ class Preview(unittest.TestCase):
             self.preview(raw, 3, "cm/b")
             del item(raw, name)["metadata"]["deletionTimestamp"]
 
+    def test_memory_empty_dir(self):
+        raw = inventory()
+        pod = item(raw, "pods")
+        pod["spec"] = dict(volumes=[dict(name="ram", emptyDir=dict(medium="Memory"))])
+        pod.update(EXPORT["project"](pod, ("v1", "pods", "Pod", True)))
+        self.assertIn("emptyDir ram", self.preview(raw, 4, "pod/lab/writer"))
+
     def test_scratch(self):
         raw = inventory()
         pods = page(raw, "pods")
@@ -676,7 +683,7 @@ class Projection(unittest.TestCase):
                            dict(name="files", emptyDir={}), dict(name="ram", emptyDir=dict(medium="Memory")),
                            dict(name="tmp", ephemeral={})]))
         projected = EXPORT["project"](pod, ("v1", "pods", "Pod", True))
-        self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"], "temporary": ["files"]})
+        self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"], "temporary": ["files", "ram"]})
         self.assertNotIn("CANARY", json.dumps(projected))
 
     def test_metadata(self):

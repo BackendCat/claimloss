@@ -1,5 +1,9 @@
 # Changes
 
+## Unreleased
+
+- Include memory-backed `emptyDir` volumes in the preview. Losing only these files used to give exit 0 instead of 4. Collect a fresh inventory to include them.
+
 ## 0.3.1 - 2026-12-26
 
 - Apply `-n` to missing namespaces in both folders of `--prune`. A manifest without a namespace used to give exit 3 even with `-n`. Without it, the error now says which field is missing.

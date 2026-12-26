@@ -61,7 +61,7 @@ def project(item, resource):
     if key == ("", "pods"):
         spec.update(claims=[], temporary=[])
         for volume in raw.get("volumes") or []:
-            if "emptyDir" in volume and (volume["emptyDir"] or {}).get("medium") != "Memory":
+            if "emptyDir" in volume:
                 spec["temporary"].append(volume["name"])
             if "persistentVolumeClaim" in volume:
                 spec["claims"].append(volume["persistentVolumeClaim"]["claimName"])
