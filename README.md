@@ -69,15 +69,15 @@ Stuck in `Terminating`? Before forcing deletion, ask about the claim for the com
 | Exit | Meaning |
 |---|---|
 | 0 | No claim, snapshot or `emptyDir` volume goes |
-| 1 | A claim or snapshot goes, but no disk that is set to `Delete` |
+| 1 | A claim or snapshot goes without a `Delete` disk |
 | 2 | A claim goes with a `Delete` disk |
-| 3 | Incomplete input or possible operator losses. Known losses are shown |
+| 3 | Incomplete input, possible operator losses or write failure. Known losses appear when possible |
 | 4 | Only `emptyDir` loss detected |
-| 64 | The command line is wrong |
+| 64 | Invalid arguments |
 
 Stop on any nonzero exit. Recheck just before deleting.
 
-For offline checks replace FILE with your kubeconfig path. Run `(umask 077 && set -o noclobber && KUBECONFIG=FILE ./inventory > cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep the file private. It contains names and storage handles but omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
+Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders for Flux, Argo CD or CI.
 
 ## What it knows
 
