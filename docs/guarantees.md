@@ -23,7 +23,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | Truncation gives 3. Valid edits can pass | tests | [history](../tests/history.py), [damage](../tests/lab/damage.py) |
 | A terminating claim or volume gets a note on what holds it and what the policy does next | tests, and one trial on Kubernetes 1.35 | test_terminating_claim, test_terminating_volume, [what we saw](terminating.md) |
 | Shell traps can continue after Ctrl-C. Chain deletion with `&&` | tests | test_interrupt_ends_the_script |
-| Stopping the program leaves no file of the cluster behind | tests | [interrupt](../tests/lab/interrupt.py) |
+| Live Linux inventories stay in memory. kubectl can cache files | tests | [interrupt](../tests/lab/interrupt.py) |
 
 No proof covers the way from the cluster to the rule or from the rule to the screen. A wrong join of UIDs there would mislead, and only tests look for it.
 
