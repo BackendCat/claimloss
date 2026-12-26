@@ -25,7 +25,16 @@ start etcd --name lab --data-dir=lab.db --listen-client-urls=http://127.0.0.1:26
   --initial-advertise-peer-urls=http://127.0.0.1:26380 --initial-cluster=lab=http://127.0.0.1:26380
 sleep 1
 kill -0 "$(<etcd.pid)"
-start kube-apiserver --etcd-servers=http://127.0.0.1:26379 --secure-port=26443 \
+cat > audit.yaml <<'YAML'
+apiVersion: audit.k8s.io/v1
+kind: Policy
+omitStages: [RequestReceived]
+rules:
+- level: Metadata
+  users: [lab]
+YAML
+start kube-apiserver --audit-policy-file=audit.yaml --audit-log-path=audit.log \
+  --etcd-servers=http://127.0.0.1:26379 --secure-port=26443 \
   --bind-address=127.0.0.1 --advertise-address=127.0.0.1 --endpoint-reconciler-type=none --tls-cert-file=local.crt \
   --tls-private-key-file=local.key --client-ca-file=local.crt --service-account-key-file=local.crt \
   --service-account-signing-key-file=local.key --service-account-issuer=https://kubernetes.default.svc \
