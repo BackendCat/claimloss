@@ -111,7 +111,7 @@ Rattle checks that the rule finds exactly the deletions in the supplied graph. E
 - [can-i-lose-data](https://github.com/mochiwright/can-i-lose-data) shows which accounts could destroy data for good.
 - [kubectl-tree](https://github.com/ahmetb/kubectl-tree) shows an object's dependants.
 - [Velero](https://velero.io) makes backups and restores them. No preview replaces that.
-- `kubectl delete --dry-run=server` checks rights and admission on the real server. It names only the objects that you named.
+- `kubectl delete --dry-run=server` checks a deletion request on the server. It omits dependent storage losses.
 
 ## More
 
