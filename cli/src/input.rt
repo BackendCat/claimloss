@@ -19,7 +19,8 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
     if text(raw, "apiVersion") != "claimloss/v1" {
         return Err(String::from("Unknown inventory version."));
     }
-    for error in array(raw, "errors")? {
+    let errors = array(raw, "errors")?;
+    for error in errors {
         let Json::String(message) = error else { return Err(String::from("Bad export error.")); };
         audit.gap(format!("Export failed for {:?}", message));
     }
@@ -92,7 +93,11 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         audit.pages[pos] = Some((text(meta, "resourceVersion").len(), token.len(), count, lengths, owners));
     }
     for (pos, id) in pending.iter().enumerate() {
-        if audit.pages[pos].is_none() {
+        let failed = errors.iter().any(|error| {
+            let Json::String(message) = error else { return false; };
+            message.split_once(' ').is_some_and(|(resource, _)| resource == *id)
+        });
+        if audit.pages[pos].is_none() && !failed {
             audit.gap(format!("Missing list {}.", id));
         }
     }
