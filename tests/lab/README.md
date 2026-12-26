@@ -79,8 +79,7 @@ python3 -u controllers.py
 
 The first batch uses raw lists and expects 3 with the known losses.
 The second uses one complete export and expects 0 or 1. Let controllers
-settle before collecting. A terminating object blocks a clear global
-result. For a shorter run use the stage, delete and full commands with
+settle before collecting. A claim whose owner is terminating gives 3. For a shorter run use the stage, delete and full commands with
 start 1100 and count 50. Run controllers.py last. It checks the CRD warning and records whether
 the dependent disappeared within 40 seconds. A surviving claim must
 still reference the missing owner. Its fake CSI content

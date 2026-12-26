@@ -1,134 +1,110 @@
 # claimloss
 
-Preview Kubernetes claim and snapshot loss before deleting objects together.
-`kubectl claimloss namespace/monitoring` shows the current context and server first.
+`kubectl delete namespace monitoring` doesn't say that a disk goes with it. Ask first: `kubectl claimloss namespace monitoring` names the volumes and snapshots that would go, and deletes nothing.
 
-[![Rattle 3237c1496](https://img.shields.io/badge/Rattle-3237c1496-blue)](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
-[![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-blue)](#install)
-[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![proved build](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/claimloss/actions/workflows/proved.yml)
+[![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
+[![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Try the archive in a minute on Linux x86_64 with Python 3.10+.
-The [example](#example) uses made-up data. Live checks also need [kubectl](#install).
+This is not a Kubernetes project, and the Kubernetes project does not endorse it.
 
 ## Example
 
-Would removing the monitoring namespace cost the collector its disk?
-Run in an empty folder with Bash. The example exits 2. Leave the printed patch alone.
+The archive holds a made-up cluster, so this needs no real one:
 
-<!-- script -->
-```sh
-curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz
-curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz.sha256
-sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256 &&
-tar -xzf claimloss-0.1.0-linux-x86_64.tar.gz
-cd claimloss-0.1.0-linux-x86_64
-./claimloss --inventory monitoring.json ns/monitoring
-```
-<!-- output -->
+<!-- output of the next script -->
 ```text
-claimloss-0.1.0-linux-x86_64.tar.gz: OK
-Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. PV metrics-data requests disk deletion (Delete).
+$ ./claimloss --inventory monitoring.json namespace monitoring
+Inventory of 2026-12-01T09:30:00Z. Context example  Server https://192.0.2.1:6443
+LOSS. Claims that go: 1. Disks set to Delete: 1. Disks unknown: 0. Snapshots that go: 0.
+Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. The disk goes too: PV metrics-data has reclaim policy Delete.
   Referenced by Pod/monitoring/collector.
-  To keep this PV after claim deletion, check your context, then run
-  kubectl patch pv metrics-data --type=json -p='[{"op":"test","path":"/metadata/uid","value":"volume"},{"op":"test","path":"/spec/claimRef/uid","value":"claim"},{"op":"replace","path":"/spec/persistentVolumeReclaimPolicy","value":"Retain"}]'
+  To keep the disk, run this first. It fails if the PV or its claim changed.
+  kubectl --context=example patch pv metrics-data --type=json -p='[...
 ```
-<!-- status 2 -->
 
-A typo stops the check.
-
-<!-- script -->
-```sh
-./claimloss --inventory monitoring.json ns/missing
-```
-<!-- output -->
-```text
-Unknown. Target "ns/missing" missing.
-```
-<!-- status 3 -->
+The last line, cut here, sets the policy of that one volume to `Retain`. claimloss prints it and never runs it.
 
 ## Install
 
-Keep the extracted directory together. Run `export PATH="$PWD:$PATH"`
-inside it. The link `kubectl-claimloss` calls the same program.
-The archive includes the compiled engine. Rattle is a language with checked
-proofs. [Building](CONTRIBUTING.md) uses Rattle at
-`3237c1496bb7566637d2bacf51c67d8c984d4e56`.
+You need Linux on x86-64, Python 3.10 or later, and kubectl for a real cluster. The last line is the example above:
 
-## Before deleting
+<!-- script -->
+```sh
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.1.0-linux-x86_64.tar.gz &&
+  cd claimloss-0.1.0-linux-x86_64 &&
+  ./claimloss --inventory monitoring.json namespace monitoring
+```
+<!-- status 2 -->
 
-Check the first line against the intended cluster. Live mode uses your
-current kubectl context. Trust its configuration and credential helpers.
-The preview sends GET requests. It prints advice without executing it.
-A Retain patch changes the cluster if you run it yourself.
+Then put the folder on your PATH: `export PATH="$PWD:$PATH"`. kubectl finds the plugin there. Keep its files together.
 
-* `kubectl claimloss -n x configmap/a` includes claims losing their last owner.
-* `kubectl claimloss -n x cm/a cm/b` removes both in one calculation.
-* `kubectl claimloss -n x cm -l app=x` asks the server for matching names.
-* `kubectl claimloss -f manifest.yaml` removes the listed objects in the preview.
-* `claimloss --inventory private.json --prune old new` checks rendered folders.
+## Use
 
-For pipelines, set KUBECONFIG explicitly. In a new private folder run
-`umask 077`, then `inventory > private.json` and
-`claimloss --inventory private.json ns/monitoring`. Check both exits.
-Remove the private export afterwards. Names and storage handles are sensitive.
-Live mode keeps its inventory in anonymous memory.
+Write what you would give to `kubectl delete`. kubectl itself looks up the names, so they mean the same.
 
-| Exit | Preview |
-| --- | --- |
-| 0 | No claim or snapshot goes under this rule |
-| 1 | Loss without a confirmed Delete PV |
-| 2 | A bound claim goes and its PV requests disk deletion |
-| 3 | Unknown. Read any losses shown |
-| 64 | Usage error |
+```sh
+kubectl claimloss namespace shop shop-test
+kubectl claimloss -n shop statefulset/db pvc/uploads
+kubectl claimloss -n shop deployments -l app=web
+kubectl claimloss --context staging -f folder/
+helm get manifest web -n shop | kubectl claimloss -n shop -f -
+```
 
-Stop on any nonzero exit. Keep stderr. Help and version exit zero.
+All targets count as deleted together. The first line names the context and the server: check it.
 
-## Cluster reads
+| Exit | Meaning |
+|---|---|
+| 0 | No claim, snapshot or `emptyDir` volume goes |
+| 1 | A claim or snapshot goes, but no disk that is set to `Delete` |
+| 2 | A claim goes, and its disk is set to `Delete` |
+| 3 | Unknown. Something could not be read, or an operator may delete more. Losses found so far are shown |
+| 4 | Only files in `emptyDir` volumes go |
+| 64 | The command line is wrong |
 
-GET `/apis`, `/api/v1` and `/apis/GROUP/VERSION` twice for discovery.
-List each top-level listable resource once per group and resource, in pages
-of 500. Skip ComponentStatus and duplicate Events. Request metadata for
-Secrets and most kinds. Read full Pods, PVCs, PVs, StatefulSets, CRDs,
-VolumeSnapshots and VolumeSnapshotContents. Discard Secret bodies,
-annotations and container settings.
+So `kubectl claimloss namespace shop && kubectl delete namespace shop` goes on only after a 0.
 
-For one namespaced target scope, GET its Namespace by name, list locally
-and check PVs and snapshot contents globally. A selector adds a filtered
-list. Namespace deletion needs global coverage. A denied global list
-can trigger a local retry for known losses.
+To ask without access, save the cluster with `KUBECONFIG=FILE inventory > cluster.json` and use `--inventory cluster.json`. The file names all objects, but holds no Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
 
-## Guarantees
+## What it knows
 
-In a build with proofs the core finds the least set closed under direct
-removal, namespace membership, CRD removal and loss of all owners.
-An untriggered cycle stays. Read the [rule](specs/Lib.antt).
-An incorrect UID join before that calculation can still mislead.
+- **Owners.** A claim goes when all its owners go, through any number of steps. That covers StatefulSets with `whenDeleted: Delete` and ephemeral volumes.
+- **Reclaim policy.** It reads the volume and checks that volume and claim name each other.
+- **Snapshots.** It names those that go, and the `deletionPolicy` of their content.
+- **Rights.** If you can't list something that matters, the answer is 3.
+- **Operators.** If a custom resource goes and a claim beside it stays, the answer is 3. Operators can delete claims without any mark on them.
 
 ## Limits
 
-Use background deletion. Lists can race. CRD cleanup can delay loss. A policy records intent.
-Finalizers, provisioning and operators can change the outcome. A Pod
-reference says nothing about actual I/O. Check a restore before acting.
-Large inventories can exhaust memory. Unproved builds lack proof checks.
+These can still take data after a 0:
 
-Five loopback runs of `kubectl claimloss ns/bulk` with 5,000 objects
-(4,771 added ConfigMaps) on Kubernetes 1.38.0 and AMD EPYC 9575F took
-0.268 to 0.299 seconds. See [bench.py](tests/lab/bench.py).
-Remote lists add network delay.
+- A container's own files outside its volumes. They go with every Pod.
+- Changes after the answer. Ask right before you delete.
+- Data that an operator, a finalizer or a Helm hook deletes outside the cluster, such as a cloud database.
+- Secrets. An encryption key can go while the encrypted disk stays.
+- Another volume that uses the same disk. It is named only for CSI volumes.
 
-## Compared to
+It can also say too much: it names a claim that Helm keeps by `helm.sh/resource-policy: keep`, and `Delete` on a volume without a provisioner may delete nothing. It assumes background deletion, the default of kubectl. OpenShift is not tested.
 
-[topo-impact](https://github.com/spro1/kubectl-topo-impact) traces broader
-outages. [kubectl-tree](https://github.com/ahmetb/kubectl-tree) draws
-ownership. [Velero](https://velero.io/docs/main/) backs up and restores.
-Use claimloss for the joint deletion question.
+It keeps the lists of the cluster in memory. With 5,000 objects an answer took one to two seconds.
 
-## Documentation
+## What is proved
 
-* [Guarantees](docs/guarantees.md) covers scope, evidence and failure modes.
-* [Pruning](docs/prune.md) covers Flux, Argo CD and CI.
-* [Controller checks](tests/lab/README.md) reproduces the lab.
+The rule that decides what goes is written in Rattle, a language whose compiler checks proofs about the code. Proved: in the graph that it gets, the rule finds exactly the objects that go, and exit 0 needs finished lists and no claim among them. Reading the cluster, joining owners and printing are tested, not proved. We compared the answers with what Kubernetes 1.38 deleted in 300 random cases, and none differed. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
 
-## License
+## Other tools
 
-[MIT](LICENSE). See [third-party sources](SOURCES.md).
+- [topo-impact](https://github.com/spro1/kubectl-topo-impact) shows what breaks when something goes: Services, Ingresses, Pods, with the field behind each link and a dashboard. It also reads reclaim policies.
+- [can-i-lose-data](https://github.com/mochiwright/can-i-lose-data) shows which accounts could destroy data for good.
+- [kubectl-tree](https://github.com/ahmetb/kubectl-tree) draws the owners of one object.
+- [Velero](https://velero.io) makes backups and restores them. No preview replaces that.
+- `kubectl delete --dry-run=server` checks rights and admission on the real server. It names only the objects that you named.
+
+## More
+
+[Guarantees](docs/guarantees.md), [checks before a prune](docs/prune.md), [building and testing](CONTRIBUTING.md), [tests on a throwaway cluster](tests/lab/README.md).
+
+MIT, see [LICENSE](LICENSE). Code of others: [SOURCES.md](SOURCES.md).

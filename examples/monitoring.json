@@ -1,5 +1,6 @@
 {
   "kind": "ClaimInventory", "apiVersion": "claimloss/v2",
+  "taken": "2026-12-01T09:30:00Z", "context": "example", "server": "https://192.0.2.1:6443",
   "namespace": "", "defaultNamespace": "monitoring",
   "errors": [], "unavailable": [],
   "expected": ["v1/namespaces", "v1/persistentvolumeclaims", "v1/persistentvolumes", "v1/pods"],
@@ -38,7 +39,7 @@
       "items": [
         {"apiVersion": "v1", "kind": "Pod",
          "metadata": {"namespace": "monitoring", "name": "collector", "uid": "pod", "ownerReferences": []},
-         "spec": {"claims": ["metrics"]}}
+         "spec": {"claims": ["metrics"], "temporary": []}}
       ]
     }
   ]

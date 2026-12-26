@@ -1,93 +1,50 @@
-# What a preview means
+# What an answer means
 
-## Find losses
+## The rule
 
-A claim is a PersistentVolumeClaim (PVC). A volume is a PersistentVolume
-(PV). All targets go together. Start with those targets. Mark objects
-inside marked namespaces, instances of marked custom resource definitions
-and objects with one or more owners that are all marked. Repeat until
-nothing changes. This models background deletion on a fixed graph.
+A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). All targets go together. Then these go too, until nothing changes: objects in a namespace that goes, instances of a custom resource definition that goes, and objects whose owners all go. This is background deletion on a graph that stands still.
 
 | Promise | Held by | Where |
-| --- | --- | --- |
-| The marked rows form the least set closed under these rules, including in cycles. | proof | [fixed and exact](../proofs/Exact.antt), [closure](../src/lib.rt) |
-| Among supplied claim indices the core selects precisely the marked ones. | proof | claims_exact, affected |
-| A zero verdict requires zero severity, no selected claim and nonempty successful checks. | proof | accepted, clear_evidence, no_loss |
-| Each expected slot has a revision, finished page, matching count and positive item and owner UID lengths. | proof for a zero verdict | discovery_size, every_kind, each_uid |
-| Given the row correspondence below, a row clear even with hidden owners forced cannot go in the full graph. | proof | [scoped_clear](../proofs/Scope.antt) |
-| Valid inventories return both clear and loss answers. Unknown targets and partial pages stop a clear result. | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py), [compare](../tests/lab/judge.py) |
-| Live preview prints context and server and uses GET for discovery and object reads. | tests | access.check, methods.check in [the lab](../tests/lab/README.md), test_get_only |
-| The preview reports Delete before Retain, checks claim identity and shows Pod references and snapshot policy. | tests | test_roots, test_storage, test_advice, test_pods |
+|---|---|---|
+| The rule finds the least set that is closed under these steps, also with owners in a circle | proof | [exact](../proofs/Exact.antt), [closure](../src/lib.rt) |
+| Of the claims it is given, it names exactly those in that set | proof | `claims_exact`, `affected` |
+| Exit 0 needs at least one check, no failed check, no claim that goes and no severity | proof | `accepted`, `clear_evidence`, `no_loss` |
+| Exit 0 needs each expected list, with a revision, no open page, the right count and no empty UID | proof | `discovery_size`, `every_kind`, `each_uid` |
+| An object that stays even if all hidden owners go also stays in the full graph. The proof takes the match between the two graphs for granted | proof | [scoped_clear](../proofs/Scope.antt) |
+| Good inventories get both kinds of answer. A wrong name or a cut list never gives 0 | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py) |
+| The live command names context and server, asks kubectl for the targets, and hands on the exit status | tests | [live](../tests/live.py) |
+| It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
+| Pods that go name their `emptyDir` volumes. If nothing else goes, the exit is 4 | tests | test_scratch, test_pods |
+| A custom resource that goes while a claim beside it stays gives 3 | tests | test_operator |
+| The patch checks the UIDs of volume and claim. After a new binding it fails | tests | test_advice, [recover](../tests/lab/recover.py) |
+| A role that can't list claims, Pods, snapshots or an owner that matters gets 3 | tests | test_scoped, test_scoped_storage_lists, [access](../tests/lab/access.py) |
+| A cut or changed inventory gives 3, and the whole one works afterwards | tests | [history](../tests/history.py), [damage](../tests/lab/damage.py) |
+| Stopping the program leaves no file of the cluster behind | tests | [interrupt](../tests/lab/interrupt.py) |
 
-A proof about the result of a call cannot by itself show that a good
-input gets a result. The launcher, collection, normalization, rendering
-and process exit are tested separately. No proof covers that whole path.
+No proof covers the way from the cluster to the rule or from the rule to the screen. A wrong join of UIDs there would mislead, and only tests look for it.
 
-## Together
+## When it says 3
 
-| Promise | Held by | Where |
-| --- | --- | --- |
-| A denied list cannot hide the last owner of a visible claim and yield a clear preview in the tested graphs. | tests | test_scoped, test_scoped_storage_lists, access.run, [history](../tests/history.py) |
-| A conflicting explicit namespace, repeated identity or missing removal target stops the preview. | tests | test_namespace, test_manifest, test_prune |
-| A Retain patch tests PV and claim UIDs. It fails after rebinding to another claim. | tests | test_advice, [recover](../tests/lab/recover.py) |
-| A cut export fails. A later complete copy works. | tests | history, [damage](../tests/lab/damage.py) |
-| Interrupting the launcher leaves no live inventory file. Its helper cleans up the socket when the pipe closes. | tests | [interrupt](../tests/lab/interrupt.py) |
-| The two archive variants carry identical engines and launchers. The manual one adds the kubectl link. | tests | [contents](../tests/package.py) |
-
-A claim or snapshot that goes only through CRD instance cleanup is
-still shown. The program also returns 3. On Kubernetes 1.38.0 a test
-claim disappeared promptly in one trial and stayed past two minutes in
-another. See test_definition and controllers.definition.
-
-## Which gaps matter
-
-With namespaced roots in one namespace, valid
-[owner links](https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/)
-cannot carry their deletion into another namespace or up to cluster
-objects. The collector skips Nodes and other namespaces' Secrets.
-It needs all local PVCs and any served VolumeSnapshots. A denied PV or
-content list matters for a loss that needs that binding checked.
-Unseen Pod references cannot establish that a disk is idle.
-
-For other denied lists, a hidden owner could itself be owned by the
-target. Compute twice, once keeping unresolved owners and once marking
-them all. Any change in claim or snapshot membership means unknown.
-A surviving visible co-owner can settle the question in both runs.
-
-The proof maps each full row to a marked row, to one with corresponding
-edges and seed, or to a row whose mapped triggers stay false even at
-the upper bound. This last case permits objects outside the namespace.
-The proof assumes this correspondence. It cannot check Kubernetes scope
-or build the mapping. A Namespace itself can own objects elsewhere.
-Checking its deletion needs global evidence.
+- **A list is missing.** With targets in one namespace, only lists that matter there count. A namespace as target needs the lists of the whole cluster, because a namespace can own objects elsewhere. Losses in the namespace are still shown.
+- **An owner is missing or going.** The rule runs twice, once with all such owners kept and once with all of them gone. If a claim, a snapshot or a Pod with files differs, the answer is 3. If all lists are there and the owners of a claim are gone already, it goes with or without you. Then you get a note and no 3.
+- **A custom resource goes** and a claim in its namespace stays. Operators, for example Zalando's for PostgreSQL, can delete claims that carry no owner.
+- **A custom resource definition goes.** Kubernetes 1.38 removed a claim behind it at once in one trial and left it for over two minutes in another.
+- **A volume, a node, or an object with a finalizer that isn't standard goes,** or a target is already terminating.
+- **An API group doesn't answer.** `kubectl get apiservice` shows which. The metrics groups are left out: their objects have no UID, so nothing can own them.
 
 ## What we rely on
 
-* The Rattle compiler, AnTT checker, libraries and OS must implement
-  the [specification](../specs/Lib.antt). The proof protects the core
-  only in a build that checks it.
-* Trust kubectl, its configuration, discovery and API responses. A missing
-  kind throughout discovery or a forged export can give a false clear.
-  A plain Kubernetes List lacks coverage and gives status 3 at best.
-* Use fresh private files. The collector emits claimloss/v2 with an
-  explicit namespace scope, required lists and recorded denials. Strict
-  global claimloss/v1 files remain readable. Future unknown versions fail.
-  The collector drops labels, annotations and Secret values. Names, UIDs,
-  storage handles, logs and terminal output can still disclose information.
-* The process needs enough memory for the inventory and graph. Allow for
-  network and credential helper delays. Stop on timeout or process failure.
+- The Rattle compiler, the AnTT checker and the operating system. Only a build that checks the proofs carries them.
+- kubectl, its configuration and the API server. A kind that discovery leaves out can hide a loss.
+- A fresh inventory. The first line of an answer from a file shows when it was taken and from which server. The file holds names, UIDs and storage handles, so keep it private.
+- Enough memory for the lists.
 
-## What we do not promise
+## What we don't promise
 
-* No atomic snapshot across lists. Recheck live UIDs, policies and
-  ownership just before acting. A pending claim may bind meanwhile.
-* Foreground deletion, orphaning, scale changes, finalizers, admission
-  and operator side effects can differ. Inspect the controller plan and
-  [prune settings](prune.md). StatefulSet and ephemeral claims use
-  observed owners.
-* [Reclaim policy](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming)
-  expresses intent. Retain leaves manual work. In the lab an admin waited
-  for Released, created a compatible PVC naming the PV and changed its
-  claimRef to the replacement's namespace, name and UID. Both bound.
-  This checks binding only. Another PV can share the disk. A snapshot
-  can go with its source. Verify an independent restore before deletion.
+- One moment for all lists. A claim can bind and an owner can change while they are read.
+- Foreground deletion, orphaning and scaling. These differ from the rule.
+- That a disk is really deleted or kept. A policy is an intent. Another volume can share the disk, and with some drivers a snapshot goes with its source. Try a restore before you delete.
+
+## To use a kept disk again
+
+After the claim is gone, the volume is `Released`. Create a claim of the same size and class with `volumeName` set to the volume. Then an administrator sets `claimRef` of the volume to the name, namespace and UID of the new claim. Both become `Bound`. [recover.py](../tests/lab/recover.py) does this on a test cluster. It checks the binding, not the content.

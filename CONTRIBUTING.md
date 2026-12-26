@@ -21,6 +21,7 @@ python3 tests/package.py
 tar -xf .scratch/release/claimloss-0.1.0-linux-x86_64.tar.gz -C .scratch
 program=$PWD/.scratch/claimloss-0.1.0-linux-x86_64/claimloss
 python3 tests/check.py "$program" -v
+python3 tests/live.py "$program" -v
 python3 tests/history.py "$program" 265
 ```
 
@@ -31,16 +32,16 @@ scripts against an existing cluster.
 
 ## Planted faults
 
-For each number 1 through 12 unpack a fresh `git archive HEAD` into an
+For each number 1 through 18 unpack a fresh `git archive HEAD` into an
 empty directory. Run `python3 tests/plant.py DIRECTORY NUMBER` from the
 checkout. Link the same .cache/upstream into each directory. In that copy
-build //:claims for faults 1 through 6. Require a failed proof in step,
+build //:claims for faults 1 through 6 and 13. Require a failed proof in step,
 lost, affected, recorded or verdict. A tool error proves nothing.
 
-For faults 7 through 12 build //cli:claimloss and copy its binary to
+For the others build //cli:claimloss and copy its binary to
 claimloss-core beside the mutated launcher. Run
-`python3 tests/check.py "$PWD/claimloss"` inside the copy. Require
-a failing test of the changed behavior. Use the mock API only for
+`python3 tests/check.py "$PWD/claimloss"` and tests/live.py in the same
+way inside the copy. Require a failing test of the changed behavior. Use the mock API only for
 mutations. Discard the copy.
 
 ## Release

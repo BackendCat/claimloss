@@ -2,12 +2,10 @@
 
 ## 0.1.0
 
-First release for Linux x86_64.
+First release, for Linux on x86-64.
 
-* Preview background deletion with kubectl or a saved inventory.
-* Accept names, a namespaced selector, a manifest or two rendered folders.
-* Report affected claims, disk policies, Pod references and snapshots.
-* Distinguish a missing owner that could affect storage from an unrelated
-  denied list. Report incomplete evidence separately from a clear result.
-* Check the closure and the scoped bound in AnTT. Exercise Kubernetes
-  controllers in a disposable lab.
+- `kubectl claimloss` takes the targets of a `kubectl delete` and names the claims, disks, snapshots and `emptyDir` files that would go.
+- Exit statuses tell a loss, an unknown and a clear answer apart.
+- It prints a command that keeps a disk, bound to the UIDs of the volume and its claim.
+- `inventory` saves the cluster for an answer without access. `--prune` compares two rendered folders.
+- The rule that decides what goes is proved. The answers were compared with real deletions on test clusters.

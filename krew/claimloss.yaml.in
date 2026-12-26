@@ -5,10 +5,10 @@ metadata:
 spec:
   version: v@VERSION@
   homepage: https://github.com/BackendCat/claimloss
-  shortDescription: Preview claim and snapshot loss before background deletion
+  shortDescription: Say which volumes a kubectl delete takes along
   description: |
-    Read the current cluster or a saved inventory. Check which claims lose
-    their last owner and which bound volumes request disk deletion.
+    Takes the targets of a kubectl delete and names the claims, disks,
+    snapshots and emptyDir files that would go with them. Deletes nothing.
     Requires Python 3.10 or newer and kubectl on PATH.
   platforms:
     - selector:

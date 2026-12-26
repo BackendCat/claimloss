@@ -1,55 +1,49 @@
-# Check a rendered change
+# Before a prune
 
-Use a trusted job with the extracted release on PATH. Render the deployed
-revision into `rendered/before` and the proposed revision into
-`rendered/after`. Include the same overlays, substitutions, namespaces and
-chart values as the controller. Use a fresh private inventory of that
-cluster. Set INVENTORY to its absolute path. Keep cluster credentials,
-inventories and output away from untrusted pull request code and public logs.
+Flux, Argo CD and CI jobs delete what is no longer in a folder. `--prune before after` asks what such a step takes along:
 
-## GitHub Actions
+```sh
+claimloss --inventory cluster.json --prune rendered/before rendered/after
+```
 
-Add this step after rendering in a protected job.
+`before` holds the manifests that are deployed, `after` those that you propose. Render both with the same overlays, values and namespaces as the controller. An object counts as removed if its group, kind, namespace and name are in `before` and not in `after`. Each one is printed to standard error. An empty `after` removes everything.
+
+## What the folders may hold
+
+Files that end in `.yaml`, `.yml` or `.json`. A JSON file holds one object. The YAML reader is small and strict. It refuses anchors, tags, quoted text over several lines, and a key without a value, which Helm writes often. So send Helm's output through `kubectl kustomize`:
+
+```sh
+helm template web ./chart -n shop > all.yaml
+printf 'resources: [all.yaml]\n' > kustomization.yaml
+kubectl kustomize . > ../rendered/after/all.yaml
+```
+
+Of 13 well-known charts, 9 could be read after that and 4 not. What it can't read gives exit 3, never 0. The same reader serves `-f` together with `--inventory`. Without `--inventory`, kubectl reads the files of `-f`, and this limit is gone.
+
+A symbolic link, another kind of file, an object twice, an empty `before` or a removed object that the cluster doesn't have gives 3 too.
+
+## In CI
+
+Run it in a protected job, with a fresh inventory whose path is in INVENTORY. Keep credentials and inventories away from code of pull requests and from public logs. Any exit but 0 stops the job.
 
 ```yaml
-- name: Check storage before pruning
+# GitHub Actions
+- name: Which data would this prune delete?
   shell: bash
   run: claimloss --inventory "$INVENTORY" --prune rendered/before rendered/after
 ```
 
-## GitLab CI
-
-In a protected job with the same inputs, append this entry to `script`.
-
 ```yaml
+# GitLab CI
 script:
   - claimloss --inventory "$INVENTORY" --prune rendered/before rendered/after
 ```
 
-## Read both streams
+## Where the controller differs
 
-The command subtracts identities by API group, kind, namespace and name.
-It resolves each removed identity to a live UID, prints candidates on
-stderr and previews them together. Any nonzero exit stops the job.
-An empty after directory proposes removing everything in before.
-An empty before directory, missing live target, duplicate identity,
-symlink or unsupported file gives 3. Use explicit namespaces, one object
-per JSON file or YAML documents separated by `---`. Use .json, .yaml or
-.yml. The YAML reader rejects anchors, aliases and tags.
+- Flux skips objects marked `kustomize.toolkit.fluxcd.io/prune: disabled`. See [its rules](https://fluxcd.io/flux/components/kustomize/kustomizations/#prune).
+- Argo CD skips `Prune=false` and waits for approval on `Prune=confirm`. See [its options](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/). It deletes in the foreground by default, and claimloss assumes background.
 
-[Flux](https://fluxcd.io/flux/components/kustomize/kustomizations/#prune)
-tracks its inventory and can skip an object labelled or annotated
-`kustomize.toolkit.fluxcd.io/prune: disabled`.
-[Argo CD](https://argo-cd.readthedocs.io/en/stable/user-guide/sync-options/)
-can skip a resource with `argocd.argoproj.io/sync-options: Prune=false`
-or await approval for `Prune=confirm`. Check application settings too.
-Argo CD defaults to foreground pruning. This preview uses background
-deletion and ignores those protections. It warns on stderr.
-Compare its roots with the controller's actual plan. Protection against
-direct pruning cannot keep a claim alive inside a deleted namespace.
+claimloss ignores these marks and says so on standard error. Compare its list with the plan of the controller. A mark on a claim doesn't save it when its namespace goes.
 
-[render.sh](../tests/lab/render.sh) runs both shell calls with folders
-from kubectl kustomize. Removing protected ConfigMap a still reports
-demo/solo. Keeping ConfigMap b spares demo/shared. Identical folders
-give zero. These tests cover the commands. Hosted runners and GitOps
-reconciliation need their own checks.
+[render.sh](../tests/lab/render.sh) runs both commands on a test cluster. We haven't run them inside Flux, Argo CD, GitHub or GitLab.
