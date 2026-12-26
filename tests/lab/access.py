@@ -54,7 +54,7 @@ def run(snapshots, existing):
     wait(claims, "through", lambda obj: obj.get("status", {}).get("phase") == "Pending")
     for role in roles:
         if role == "view":
-            check(role, "cm/start", 3, "unseen owner", "demo/through")
+            check(role, "cm/start", 3, "owner that is missing", "demo/through")
         else:
             check(role, "cm/start", 3 if snapshots and role != "cluster-admin" else 1, "Claim demo/through")
 

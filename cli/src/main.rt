@@ -93,13 +93,25 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
         }
     }
     if !audit.unresolved.is_empty() {
+        // With complete lists a missing owner is gone. A claim that it alone held goes with or without the targets.
+        let mut others = rows.clone();
+        let whole = audit.scope.is_empty() && audit.issues.is_empty();
+        for row in &mut others {
+            row.0 = false;
+        }
+        others.push((true, Vec::new(), Vec::new()));
+        let anyway = claims::closure(&others);
         // Every unresolved edge points one past the visible rows.
         rows.push((true, Vec::new(), Vec::new()));
         let possible = claims::closure(&rows);
         for (i, obj) in objects.iter().enumerate() {
             let holds = obj.is("", CLAIM) || obj.is(SNAP, SHOT) || !report::temporary(obj).is_empty();
-            if holds && marks[i] != possible[i] {
-                audit.gap(format!("An unseen owner can change the outcome for {}.", obj.label()));
+            if holds && whole && !marks[i] && anyway[i] {
+                if !obj.is("", "Pod") {
+                    eprintln!("Note. The owners of {} are gone already. Kubernetes can remove it at any time.", obj.label());
+                }
+            } else if holds && marks[i] != possible[i] {
+                audit.gap(format!("An owner that is missing here can change the outcome for {}.", obj.label()));
             }
         }
         rows.pop();

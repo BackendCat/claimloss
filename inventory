@@ -26,6 +26,8 @@ DETAIL = {
     ("apps", "statefulsets"): ("", ""),
     ("apiextensions.k8s.io", "customresourcedefinitions"): ("group scope", ""),
 }
+# Computed for each call: no UID, so nothing can own them or be owned by them.
+COMPUTED = {"metrics.k8s.io", "custom.metrics.k8s.io", "external.metrics.k8s.io", "packages.operators.coreos.com"}
 IDENTITY = "apiVersion kind namespace name uid"
 
 
@@ -110,6 +112,8 @@ def discover(api, errors):
         groups = []
     versions = ["v1"]
     for group in groups:
+        if group["name"] in COMPUTED:
+            continue
         versions.append(group["preferredVersion"]["groupVersion"])
         versions.extend(entry["groupVersion"] for entry in group["versions"])
     kinds = {}

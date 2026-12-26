@@ -215,7 +215,6 @@ class Preview(unittest.TestCase):
             lambda r: r["errors"].append("forbidden example.io"),
             lambda r: page(r, PVC)["metadata"].pop("resourceVersion"),
             lambda r: page(r, MAP)["metadata"].pop("continue"),
-            lambda r: item(r, PVC)["metadata"]["ownerReferences"][0].update(uid="lost"),
             lambda r: item(r, PVC)["metadata"].update(uid=item(r, PV)["metadata"]["uid"]),
         ]:
             raw = inventory()
@@ -323,8 +322,6 @@ class Preview(unittest.TestCase):
         pods["items"][1]["metadata"].update(deletionTimestamp="now")
         self.preview(raw, 0, "cm/lab/b")
         pods["items"][1]["metadata"]["ownerReferences"] = [dict(ref(page(raw, MAP)["items"][0]), uid="vanished")]
-        self.preview(raw, 3, "cm/lab/b")
-        pods["items"][1]["spec"]["temporary"] = []
         self.preview(raw, 0, "cm/lab/b")
         for name, target in [("namespaces", "ns/busy"), (PVC, "pvc/lab/solo"), (SHOTS, "volumesnapshot/lab/copy")]:
             item(raw, name)["metadata"]["deletionTimestamp"] = "now"
@@ -332,6 +329,21 @@ class Preview(unittest.TestCase):
             del item(raw, name)["metadata"]["deletionTimestamp"]
         # The surviving owner is on its way out too.
         page(raw, MAP)["items"][0]["metadata"]["deletionTimestamp"] = "now"
+        self.preview(raw, 3, "cm/lab/b")
+
+    def test_vanished_owner(self):
+        raw = inventory()
+        owners = item(raw, PVC)["metadata"]["ownerReferences"]
+        owners[0].update(uid="lost")
+        self.preview(raw, 0, "cm/lab/b")
+        owners.append(ref(page(raw, MAP)["items"][1]))
+        self.preview(raw, 3, "cm/lab/b")
+        owners.pop()
+        # Without the lists of the whole cluster the owner may be hidden instead.
+        raw["namespace"] = "lab"
+        self.preview(raw, 3, "cm/b")
+        raw["namespace"] = ""
+        raw["errors"].append("v1/secrets HTTP 403")
         self.preview(raw, 3, "cm/lab/b")
 
     def test_saved(self):
@@ -368,13 +380,20 @@ class Projection(unittest.TestCase):
         class Api:
             def read(self, path, accept=None):
                 if path == "/apis":
-                    raise ValueError("HTTP 403")
+                    if not self.groups:
+                        raise ValueError("HTTP 403")
+                    return dict(groups=[dict(name="metrics.k8s.io", versions=[dict(groupVersion="metrics.k8s.io/v1beta1")],
+                                             preferredVersion=dict(groupVersion="metrics.k8s.io/v1beta1"))])
                 if path == "/api/v1":
                     return dict(resources=[dict(name="configmaps", kind="ConfigMap",
                                                 verbs=["list"], namespaced=True)])
                 return dict(kind="PartialObjectMetadataList", metadata={"resourceVersion": "42"}, items=[])
 
-        raw = EXPORT["export"](Api())
+        api = Api()
+        api.groups = True
+        self.assertEqual(EXPORT["export"](api)["errors"], [])
+        api.groups = False
+        raw = EXPORT["export"](api)
         self.assertIn("discovery /apis", raw["errors"])
         self.assertEqual(raw["expected"], ["v1/configmaps"])
         self.assertEqual(len(raw["lists"]), 1)

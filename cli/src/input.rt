@@ -43,7 +43,7 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         if message.ends_with(" HTTP 403") {
             forbidden += 1;
         } else {
-            audit.gap(format!("Export failed for {:?}", message));
+            audit.gap(format!("The cluster did not answer {:?}. For an API group, see kubectl get apiservice.", message));
         }
     }
     if forbidden > 0 {
