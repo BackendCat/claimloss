@@ -1,3 +1,5 @@
+from Rattle.claims.specs use affected, contains
+from native.Bool use eqb
 from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
 from native.List use length, get_or
 from std.Bool use Bool, false, true, false≢true, ◌&&◌, ◌||◌
@@ -117,3 +119,17 @@ pub no_gap : (prefix : List Evidence) (e : Evidence) (rest : List Evidence) →
   complete (prefix ++ (e ∷ rest)) ≡ true → (e.0 ≡ true) × (e.1 ≡ true) × (e.2 ≡ true)
 no_gap [] e rest h = grind
 no_gap (x ∷ xs) e rest h = no_gap xs e rest (grind)
+
+
+pub selection : (i : ℕ) (xs : List ℕ) (marks : Marks) →
+  contains i (affected xs marks) ≡ (contains i xs && get_or marks i false)
+selection i [] marks = refl
+selection i (x ∷ xs) marks = grind (selection i xs marks)
+
+pub claims_exact : (rows : List Row) (indices : List ℕ) (i : ℕ) →
+  (contains i (affected indices (closure rows)) ≡ true) ↔
+  ((contains i indices ≡ true) × ((b : Marks) → Closed rows b → Gone b i))
+claims_exact rows indices i =
+  (λ found. (grind (selection i indices (closure rows)),
+    (exact rows i).0 (grind (selection i indices (closure rows)))),
+   λ pair. grind (pair.0, (exact rows i).1 pair.1, selection i indices (closure rows)))

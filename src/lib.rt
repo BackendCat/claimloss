@@ -77,3 +77,15 @@ fn marked(marks: &[bool], index: usize) -> bool
     }
     false
 }
+
+pub fn affected(claims: &[usize], marks: &[bool]) -> Vec<usize>
+    ensures { result ≡ specs.affected claims.now marks.now }
+{
+    let mut removed = Vec::new();
+    for &claim in claims {
+        if marked(marks, claim) {
+            removed.push(claim);
+        }
+    }
+    removed
+}

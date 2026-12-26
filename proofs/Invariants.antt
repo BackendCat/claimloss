@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from RattleGenerated.Prelude use ◌≡◌, ◌++◌
-from Rattle.claims.crate.given use step-given, closure-given, any_gone-given, lost-given, complete-given
+from Rattle.claims.crate.given use affected-given, step-given, closure-given, any_gone-given, lost-given, complete-given
 use Rattle.claims.specs as s
 
 abbrev pub step {𝓁} : step-given {𝓁, _}
@@ -28,4 +28,10 @@ lost = record {
 abbrev pub complete {𝓁} : complete-given {𝓁, _}
 complete = record {
   loop-listed = λ now. s.complete now.listed-iterator ≡ s.complete now.checks.now;
+}
+
+
+abbrev pub affected {𝓁} : affected-given {𝓁, _}
+affected = record {
+  loop-claim = λ now. now.removed ++ s.affected now.claim-iterator now.marks.now ≡ s.affected now.claims.now now.marks.now;
 }
