@@ -3,16 +3,18 @@ use super::*;
 const DELETE: &str = "Delete";
 const RETAIN: &str = "Retain";
 const BOUND: &str = "Bound";
+const SHOWN: usize = 10;
 const POLICY: &str = "persistentVolumeReclaimPolicy";
 
 struct Loss {
     index: usize,
     volume: Option<usize>,
     severity: u8,
+    unknown: bool,
     disk: String,
 }
 
-pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usize], audit: &mut Audit) -> u8 {
+pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usize], context: &str, audit: &mut Audit) -> u8 {
     let mut losses = Vec::new();
     let mut code = 0;
     for &index in removed {
@@ -20,6 +22,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
         code = code.max(loss.severity);
         losses.push(loss);
     }
+    summary(objects, marks, &losses);
     for level in [2, 1] {
         for loss in &losses {
             if loss.severity != level {
@@ -28,11 +31,11 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             let obj = &objects[loss.index];
             let why = reason(objects, rows, marks, loss.index);
             let size = capacity(obj, loss.volume.map(|i| &objects[i]));
-            println!("Claim {}/{} ({}) goes with {}. {}", obj.space, obj.name, size, why, loss.disk);
+            println!("Claim {}/{} ({}) goes {}. {}", obj.space, obj.name, size, why, loss.disk);
             consumers(obj, objects);
             if let Some(i) = loss.volume {
                 if loss.severity == 2 {
-                    retain(&objects[i], obj, audit);
+                    retain(&objects[i], obj, context, audit);
                 }
             }
         }
@@ -66,6 +69,12 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
         if !marks[i] {
             continue;
         }
+        if obj.terminating() && (obj.is("", SPACE) || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
+            audit.gap(format!("{} already terminating.", obj.label()));
+        }
+        if obj.is("", "Node") {
+            audit.gap(format!("{} goes. Its Pods and local disks are outside this preview.", obj.label()));
+        }
         if obj.is("", VOLUME) || obj.is(SNAP, CONTENT) {
             audit.gap(format!("{} itself goes. Check its storage separately.", obj.label()));
         }
@@ -78,7 +87,48 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
         }
     }
-    code
+    let files = scratch(objects, marks);
+    if code == 0 && files { SCRATCH } else { code }
+}
+
+fn summary(objects: &[Object<'_>], marks: &[bool], losses: &[Loss]) {
+    let snapshots = objects.iter().enumerate().filter(|&(i, obj)| marks[i] && obj.is(SNAP, SHOT)).count();
+    if losses.is_empty() && snapshots == 0 {
+        return;
+    }
+    let deleted = losses.iter().filter(|loss| loss.severity == 2).count();
+    let unknown = losses.iter().filter(|loss| loss.unknown).count();
+    println!("LOSS. Claims that go: {}. Disks set to Delete: {}. Disks unknown: {}. Snapshots that go: {}.",
+        losses.len(), deleted, unknown, snapshots);
+}
+
+fn scratch(objects: &[Object<'_>], marks: &[bool]) -> bool {
+    let mut pods = 0;
+    for (i, pod) in objects.iter().enumerate() {
+        let names = temporary(pod);
+        if !marks[i] || names.is_empty() {
+            continue;
+        }
+        pods += 1;
+        if pods <= SHOWN {
+            println!("Files in emptyDir {} go with {}.", names.join(", "), pod.label());
+        }
+    }
+    if pods > SHOWN {
+        println!("The emptyDir files of {} more Pods go too.", pods - SHOWN);
+    }
+    pods > 0
+}
+
+pub fn temporary(pod: &Object<'_>) -> Vec<String> {
+    let mut names = Vec::new();
+    let Some(Json::Array(volumes)) = pod.raw.get("spec").and_then(|spec| spec.get("temporary")) else { return names; };
+    for volume in volumes {
+        if let Json::String(name) = volume {
+            names.push(name.clone());
+        }
+    }
+    names
 }
 
 fn capacity(claim: &Object<'_>, pv: Option<&Object<'_>>) -> String {
@@ -114,15 +164,16 @@ fn consumers(claim: &Object<'_>, objects: &[Object<'_>]) {
     }
 }
 
-fn retain(volume: &Object<'_>, claim: &Object<'_>, audit: &mut Audit) {
+fn retain(volume: &Object<'_>, claim: &Object<'_>, context: &str, audit: &mut Audit) {
     for word in [volume.name, volume.uid, claim.uid] {
         if word.starts_with('-') || !word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
             audit.gap(String::from("Cannot print a Retain command for this identity."));
             return;
         }
     }
-    println!("  To keep this PV after claim deletion, check your context, then run");
-    println!("  kubectl patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", volume.name, volume.uid, claim.uid);
+    println!("  To keep the disk, run this first. It fails if the PV or its claim changed.");
+    let cluster = if context.is_empty() { String::new() } else { format!(" --context={}", context) };
+    println!("  kubectl{} patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", cluster, volume.name, volume.uid, claim.uid);
 }
 
 fn standard(hold: &Json) -> bool {
@@ -137,6 +188,7 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
     let name = obj.field("spec", "volumeName");
     let volume = objects.iter().position(|pv| pv.is("", VOLUME) && pv.name == name);
     let mut severity = 1;
+    let mut unknown = false;
     let disk = match volume {
         None if name.is_empty() && obj.field("status", "phase") == "Pending" => {
             String::from("Pending. No bound disk recorded. Provisioning may race deletion.")
@@ -145,21 +197,23 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
             match objects[i].field("spec", POLICY) {
                 DELETE => {
                     severity = 2;
-                    format!("PV {} requests disk deletion (Delete).", name)
+                    format!("The disk goes too: PV {} has reclaim policy Delete.", name)
                 }
-                RETAIN => format!("PV {} requests Retain. After release, create a matching PVC with volumeName set to this PV and have an admin reserve the PV for the new claim.", name),
+                RETAIN => format!("The disk stays: PV {} has reclaim policy Retain. To use it again, make a like claim with this volumeName and point claimRef of the PV at it.", name),
                 _ => {
+                    unknown = true;
                     audit.gap(format!("Check the reclaim policy on PV {}.", name));
                     format!("PV {} has unknown disk outcome.", name)
                 }
             }
         }
         _ => {
+            unknown = true;
             audit.gap(format!("{} lacks a verified two-way binding to PV {:?}.", obj.label(), name));
             format!("Disk outcome unknown for PV {:?}.", name)
         }
     };
-    Loss { index, volume, severity, disk }
+    Loss { index, volume, severity, unknown, disk }
 }
 
 fn binding(volume: &Object<'_>, claim: &Object<'_>) -> bool {
@@ -179,18 +233,18 @@ fn reason(objects: &[Object<'_>], rows: &[Row], marks: &[bool], index: usize) ->
         if row.2.is_empty() {
             if let Some(Json::Array(owners)) = objects[index].meta.get("ownerReferences") {
                 if !owners.is_empty() {
-                    return String::from("invalid owner scope (already at risk)");
+                    return String::from("in any case, its owner reference is invalid");
                 }
             }
         }
-        return String::from("direct deletion");
+        return String::from("because you named it");
     }
     for &i in &row.1 {
         if marks[i] {
-            return objects[i].label();
+            return format!("with {}", objects[i].label());
         }
     }
-    let mut message = String::from("loss of all owners");
+    let mut message = String::from(if row.2.len() == 1 { "with its only owner" } else { "with all its owners" });
     for &i in &row.2 {
         message.push(' ');
         message.push_str(&objects[i].label());

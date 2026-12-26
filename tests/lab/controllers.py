@@ -100,7 +100,7 @@ def storage():
     pv = find("/api/v1/persistentvolumes", name)
     assert pv["spec"]["persistentVolumeReclaimPolicy"] == "Delete"
     print("dynamic bound", name, "Delete")
-    preview("pvc/dynamic", 2, name + " requests disk deletion")
+    preview("pvc/dynamic", 2, name + " has reclaim policy Delete")
     delete(CLAIMS + "/dynamic")
     absent("/api/v1/persistentvolumes", name)
 
@@ -125,7 +125,7 @@ def storage():
             api("PATCH", SETS + "/scale", {"spec": {"replicas": 0}})
         else:
             preview("statefulset/" + name, int(name == "remove"),
-                    "Nothing is lost" if name == "retain" else "Claim checks/" + claim)
+                    "No claim, snapshot" if name == "retain" else "Claim checks/" + claim)
             delete(SETS + "/" + name)
         absent(PODS, name + "-0")
         if name == "retain":

@@ -20,6 +20,15 @@ const CONTENT: &str = "VolumeSnapshotContent";
 const DEFINITION: &str = "apiextensions.k8s.io";
 const CRD: &str = "CustomResourceDefinition";
 const UNKNOWN: u8 = 3;
+const SCRATCH: u8 = 4;
+
+// The groups of the API server itself, metrics and snapshots. Whatever else has a dot belongs to an operator.
+const BUILT_IN: [&str; 26] = ["", "apps", "autoscaling", "batch", "extensions", "policy", "admissionregistration.k8s.io",
+    "apiextensions.k8s.io", "apiregistration.k8s.io", "authentication.k8s.io", "authorization.k8s.io",
+    "certificates.k8s.io", "coordination.k8s.io", "discovery.k8s.io", "events.k8s.io", "flowcontrol.apiserver.k8s.io",
+    "internal.apiserver.k8s.io", "metrics.k8s.io", "networking.k8s.io", "node.k8s.io", "rbac.authorization.k8s.io",
+    "resource.k8s.io", "scheduling.k8s.io", "snapshot.storage.k8s.io", "storage.k8s.io",
+    "storagemigration.k8s.io"];
 
 type Checked<T> = Result<T, String>;
 
@@ -88,7 +97,8 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
         rows.push((true, Vec::new(), Vec::new()));
         let possible = claims::closure(&rows);
         for (i, obj) in objects.iter().enumerate() {
-            if (obj.is("", CLAIM) || obj.is(SNAP, SHOT)) && marks[i] != possible[i] {
+            let holds = obj.is("", CLAIM) || obj.is(SNAP, SHOT) || !report::temporary(obj).is_empty();
+            if holds && marks[i] != possible[i] {
                 audit.gap(format!("An unseen owner can change the outcome for {}.", obj.label()));
             }
         }
@@ -114,8 +124,12 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
             }
         }
     }
+    operators(&objects, &marks, &mut audit);
     let removed = claims::affected(&indices, &marks);
-    let code = report::show(&objects, &rows, &marks, &removed, &mut audit);
+    if !text(&raw, "taken").is_empty() && !text(&raw, "server").is_empty() {
+        println!("Inventory of {}. Context {}  Server {}", shown(&raw, "taken"), shown(&raw, "context"), shown(&raw, "server"));
+    }
+    let code = report::show(&objects, &rows, &marks, &removed, shown(&raw, "context"), &mut audit);
     if !audit.issues.is_empty() {
         for detail in &audit.unresolved {
             eprintln!("Unknown. {}", detail);
@@ -129,9 +143,31 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     }
     let status = claims::verdict(audit.expected, &audit.pages, &audit.checks, &removed, code);
     if status == 0 {
-        println!("Nothing is lost under the background claim rule.");
+        println!("No claim, snapshot or emptyDir volume goes.");
     }
     Ok(status)
+}
+
+// An operator can delete claims without an owner reference on them.
+fn operators(objects: &[Object<'_>], marks: &[bool], audit: &mut Audit) {
+    for (i, obj) in objects.iter().enumerate() {
+        if !marks[i] || BUILT_IN.contains(&obj.group) {
+            continue;
+        }
+        for (j, claim) in objects.iter().enumerate() {
+            if claim.is("", CLAIM) && !marks[j] && (obj.space.is_empty() || obj.space == claim.space) {
+                audit.gap(format!("{} goes. Its operator may delete claims that this rule keeps, such as {}.", obj.label(), claim.label()));
+                break;
+            }
+        }
+    }
+}
+
+// Safe to print, and to paste into a shell as one word.
+fn shown<'a>(raw: &'a Json, field: &str) -> &'a str {
+    let word = text(raw, field);
+    let plain = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b':' | b'/' | b'@');
+    if word.bytes().all(plain) && !word.starts_with('-') { word } else { "" }
 }
 
 impl Audit {
@@ -147,6 +183,10 @@ impl Audit {
 impl<'a> Object<'a> {
     fn is(&self, group: &str, kind: &str) -> bool {
         self.group == group && self.kind == kind
+    }
+
+    fn terminating(&self) -> bool {
+        self.meta.get("deletionTimestamp").is_some()
     }
 
     fn field(&self, section: &str, field: &str) -> &'a str {

@@ -21,7 +21,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
             let kind = spec.get("names").ok_or_else(|| String::from("Missing CRD names."))?;
             definitions.insert((String::from(group), String::from(required(kind, "kind")?)), i);
         }
-        if obj.meta.get("deletionTimestamp").is_some() && (audit.scope.is_empty() || obj.is("", SPACE) || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
+        if !audit.scope.is_empty() && obj.terminating() && (obj.is("", SPACE) || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
             audit.gap(format!("{} already terminating.", obj.label()));
         }
         rows.push((false, Vec::new(), Vec::new()));
@@ -37,7 +37,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
                 found = Some(i);
             }
         }
-        let index = found.ok_or_else(|| format!("Target {:?} missing.", target))?;
+        let index = found.ok_or_else(|| format!("Target {:?} missing. A saved inventory needs the whole kind, such as statefulset/x.", target))?;
         if !audit.scope.is_empty() && objects[index].space != audit.scope {
             return Err(format!("{} needs a global inventory.", target));
         }
@@ -45,7 +45,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
         if !explicit.is_empty() && !space.is_empty() && explicit != space {
             return Err(format!("Namespace {} disagrees with -n {}.", space, explicit));
         }
-        if !audit.scope.is_empty() && objects[index].meta.get("deletionTimestamp").is_some() {
+        if objects[index].terminating() {
             audit.gap(format!("{} already terminating.", objects[index].label()));
         }
         rows[index].0 = true;
@@ -69,12 +69,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
         for owner in owners {
             let uid = required(owner, "uid")?;
             let Some(&index) = uids.get(&String::from(uid)) else {
-                let issue = format!("Unresolved owner UID {} of {}.", uid, obj.label());
-                if audit.scope.is_empty() {
-                    audit.gap(issue);
-                } else {
-                    audit.unresolved.push(issue);
-                }
+                audit.unresolved.push(format!("Unresolved owner UID {} of {}.", uid, obj.label()));
                 row.2.push(objects.len());
                 continue;
             };
@@ -90,7 +85,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
                 }
                 continue;
             }
-            if !audit.scope.is_empty() && parent.meta.get("deletionTimestamp").is_some() {
+            if parent.terminating() {
                 audit.unresolved.push(format!("Owner {} already terminating.", parent.label()));
                 row.2.push(objects.len());
             } else {

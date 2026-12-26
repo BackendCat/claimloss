@@ -16,7 +16,7 @@ def check(role, args, status, *expected):
     assert preview.returncode == status, preview
     for word in expected:
         assert word in preview.stdout + preview.stderr, preview
-    assert ("Nothing is lost" in preview.stdout) == (status == 0), preview
+    assert ("No claim, snapshot" in preview.stdout) == (status == 0), preview
     print(role, args, preview.returncode)
 
 
@@ -41,7 +41,7 @@ def run(snapshots, existing):
             bind(role)
         limited = role != "cluster-admin"
         check(role, "cm/b", 3 if limited and snapshots else 0,
-              "Cannot list snapshot" if limited and snapshots else "Nothing is lost")
+              "Cannot list snapshot" if limited and snapshots else "No claim, snapshot")
         check(role, "configmap/a", 3 if limited else 2, "Claim demo/solo", "1Mi",
               "Disk outcome unknown" if limited else "kubectl patch pv")
         check(role, "cm/misspelled", 3, "missing")

@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Collect once, then give the same inventory to the offline engine."""
+"""Let kubectl name the targets, read the cluster once and hand both to the engine."""
 
 import argparse
 import http.client
@@ -23,34 +23,36 @@ class Parser(argparse.ArgumentParser):
 
 def arguments():
     parser = Parser(prog="claimloss", allow_abbrev=False,
-                    description="Preview joint background deletion. Reads the current context unless --inventory is set.",
-                    epilog="0 clear, 1 affected, 2 disk deletion requested, 3 unknown, 64 usage.")
+                    usage="claimloss [OPTIONS] (KIND/NAME ... | KIND NAME ... | KIND -l SELECTOR | KIND --all | -f FILE)",
+                    description="Say which volumes and snapshots a kubectl delete would take along. It deletes nothing.",
+                    epilog="0 none goes, 1 loss but no disk set to Delete, 2 a disk set to Delete, 3 unknown, "
+                           "4 only emptyDir files, 64 usage.")
     parser.add_argument("--version", action="version", version="claimloss " + VERSION)
-    parser.add_argument("--inventory", metavar="FILE", help="read an offline inventory")
-    parser.add_argument("-n", "--namespace", help="namespace for namespaced targets")
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("-f", "--filename", help="preview removal of the objects in this YAML or JSON file")
-    mode.add_argument("--prune", nargs=2, metavar=("BEFORE", "AFTER"), help="compare rendered folders")
-    mode.add_argument("-l", "--selector", help="match labels on one namespaced kind (live only)")
+    parser.add_argument("--context", help="kubectl context to read, instead of the current one")
+    parser.add_argument("-n", "--namespace", help="namespace of the targets")
+    parser.add_argument("-l", "--selector", help="take the objects with these labels")
+    parser.add_argument("--all", action="store_true", help="take all objects of the kind in the namespace")
+    parser.add_argument("-f", "--filename", action="append", metavar="FILE", help="take the objects in a file, a folder or - for stdin")
+    parser.add_argument("-R", "--recursive", action="store_true", help="also read folders inside the folder of -f")
+    parser.add_argument("--inventory", metavar="FILE", help="read a saved inventory instead of the cluster")
+    parser.add_argument("--prune", nargs=2, metavar=("BEFORE", "AFTER"),
+                        help="take what the folder BEFORE has and AFTER has not")
     parser.add_argument("targets", nargs="*", metavar="KIND/NAME")
-    words = sys.argv[1:]
-    if len(words) == 5 and words[0] == "-f" and words[2] == "--prune":
-        words[0] = "--inventory"
-    args = parser.parse_intermixed_args(words)
+    args = parser.parse_intermixed_args()
 
-    if args.filename and args.targets and args.inventory is None:
-        # The draft used -f INVENTORY followed by names.
-        args.inventory, args.filename = args.filename, None
-    if args.namespace is not None and not args.namespace:
-        parser.error("empty namespace")
-    if args.selector is not None:
-        if args.inventory is not None or not args.selector or len(args.targets) != 1 or "/" in args.targets[0]:
-            parser.error("use KIND -l SELECTOR in a live namespace")
-    elif args.prune or args.filename is not None:
-        if args.targets or args.filename == "":
-            parser.error("supply one manifest or a folder pair without extra targets")
-    elif not args.targets or any("/" not in name for name in args.targets):
-        parser.error("supply KIND/NAME, -f FILE or --prune BEFORE AFTER")
+    if "" in (args.namespace, args.selector, args.context, args.inventory) or "" in args.targets + (args.filename or []):
+        parser.error("an argument is empty")
+    # A missing name must not turn into "all of them".
+    slashed = ["/" in name for name in args.targets]
+    named = bool(args.targets) and (all(slashed) or not any(slashed) and len(args.targets) > 1)
+    kind = len(args.targets) == 1 and not slashed[0]
+    ways = [named, kind and args.selector is not None, kind and args.all, bool(args.filename), args.prune is not None]
+    if sum(ways) != 1 or args.targets and not (named or kind) or not kind and (args.selector is not None or args.all):
+        parser.error("name what you would delete: KIND/NAME, KIND NAME, KIND -l SELECTOR, KIND --all or -f FILE")
+    if args.recursive and not args.filename:
+        parser.error("-R belongs to -f")
+    if args.inventory is not None and (kind or args.context or args.recursive or len(args.filename or [""]) > 1):
+        parser.error("a saved inventory takes KIND/NAME, one -f FILE or --prune")
     return args
 
 
@@ -60,29 +62,40 @@ def main():
     targets = args.targets
     if args.prune:
         targets = ["--prune", *args.prune]
-    if args.filename:
-        targets = ["-f", args.filename]
 
     if args.inventory is not None:
+        if args.filename:
+            targets = ["-f", *args.filename]
+        elif args.targets and "/" not in targets[0]:
+            targets = [targets[0] + "/" + name for name in targets[1:]]
         command = [*engine, args.inventory, args.namespace or "", *targets]
         os.execv(command[0], command)
 
     client = runpy.run_path(str(HERE / "inventory"))
-    context, server, default = client["current"]()
+    context, server, default = client["current"](args.context)
     namespace = args.namespace or default
     print(f"Context {context}  Server {server}  Default namespace {namespace}", flush=True)
+    scope = only = ""
+    if not args.prune:
+        found = client["resolve"](context, server, args)
+        targets = ["uid/" + uid for _, _, _, uid in found]
+        spaces = {space for _, space, _, _ in found}
+        if len(spaces) == 1:
+            scope = spaces.pop()
+        if len(found) == 1 and found[0][0] == "Namespace":
+            only = found[0][2]
     with client["connection"](context, server) as api:
-        raw = client["export"](api, request=args, namespace=namespace)
-        if args.selector:
-            targets = client["select"](api, raw, args.targets[0], args.selector, namespace)
+        raw = client["export"](api, namespace=scope, fallback=only)
 
-    raw["defaultNamespace"] = default
+    raw.update(context=context, defaultNamespace=default)
     # No directory entry to unlink, even on a fatal signal.
     with os.fdopen(os.memfd_create("claimloss"), "w") as stream:
         json.dump(raw, stream, separators=(",", ":"))
         stream.flush()
         fd = stream.fileno()
-        command = [*engine, f"/proc/self/fd/{fd}", args.namespace or "", *targets]
+        # kubectl compared -n with each object already. Folders of --prune still need it.
+        explicit = args.namespace if args.prune and args.namespace else ""
+        command = [*engine, f"/proc/self/fd/{fd}", explicit, *targets]
         code = subprocess.run(command, pass_fds=(fd,)).returncode
     return code if code >= 0 else 3
 

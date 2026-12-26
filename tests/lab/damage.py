@@ -30,7 +30,7 @@ def check(folder, data, target, result):
     run = subprocess.run(["claimloss", "--inventory", str(path), target],
                          text=True, capture_output=True, timeout=10)
     assert run.returncode == result, run
-    assert ("Nothing is lost" in run.stdout) == (result == 0), run
+    assert ("No claim, snapshot" in run.stdout) == (result == 0), run
     if result == 2:
         assert "Claim demo/solo " in run.stdout and "Claim demo/shared " not in run.stdout
 

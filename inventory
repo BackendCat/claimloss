@@ -57,8 +57,10 @@ def project(item, resource):
         source = raw if key[1] == "persistentvolumes" else item.get("status", {})
         spec["size"] = source.get("capacity", {}).get("storage", "")
     if key == ("", "pods"):
-        spec["claims"] = []
-        for volume in raw.get("volumes", []):
+        spec.update(claims=[], temporary=[])
+        for volume in raw.get("volumes") or []:
+            if "emptyDir" in volume and (volume["emptyDir"] or {}).get("medium") != "Memory":
+                spec["temporary"].append(volume["name"])
             if "persistentVolumeClaim" in volume:
                 spec["claims"].append(volume["persistentVolumeClaim"]["claimName"])
             if "ephemeral" in volume:
@@ -133,7 +135,7 @@ def discover(api, errors):
     return list(kinds.values())
 
 
-def collect(api, resource, limit, namespace="", selector=""):
+def collect(api, resource, limit, namespace=""):
     version, plural, kind, scope = resource
     path = ("/api/" if version == "v1" else "/apis/") + version
     if scope and namespace:
@@ -145,8 +147,6 @@ def collect(api, resource, limit, namespace="", selector=""):
     items = []
     while True:
         query = urlencode({"limit": limit, "continue": token})
-        if selector:
-            query += "&" + urlencode({"labelSelector": selector})
         page = api.read(path + "?" + query, accept)
         expected = "PartialObjectMetadataList" if accept == META else kind + "List"
         if page["kind"] != expected:
@@ -180,8 +180,6 @@ def collect(api, resource, limit, namespace="", selector=""):
         seen.add(token)
 
 
-SHORT = {"cm": "configmaps", "pvc": "persistentvolumeclaims", "ns": "namespaces",
-         "pv": "persistentvolumes", "crd": "customresourcedefinitions"}
 FAILURES = (OSError, ValueError, KeyError, TypeError, http.client.HTTPException)
 
 
@@ -191,34 +189,27 @@ def validate_namespace(name):
     return name
 
 
-def matches(kind, resource):
-    version, plural, singular, _ = resource
-    if kind in SHORT:
-        return plural == SHORT[kind] and (version == "v1" or kind == "crd")
-    return kind.lower() in (plural, singular.lower())
-
-
-def scope_of(request, resources, namespace):
-    if request.filename or request.prune:
-        return request.namespace or ""
-    scopes = set()
-    for target in request.targets:
-        parts = target.split("/")
-        candidates = [r for r in resources if matches(parts[0], r)]
-        if len(candidates) != 1 or not candidates[0][3]:
-            return ""
-        scopes.add(parts[1] if len(parts) == 3 else namespace)
-    return scopes.pop() if len(scopes) == 1 else ""
-
-
-def select(api, raw, kind, selector, namespace):
-    choices = [r for r in raw["discovery"] if matches(kind, r)]
-    if len(choices) != 1 or not choices[0][3]:
-        raise ValueError("selector needs one known namespaced resource")
-    page = collect(api, choices[0], 500, validate_namespace(namespace), selector)
-    if not page["items"]:
-        raise ValueError("selector matched no objects")
-    return ["uid/" + item["metadata"]["uid"] for item in page["items"]]
+def resolve(context, server, request):
+    """Kind, namespace, name and UID of each target, found by kubectl as kubectl delete finds them."""
+    columns = "KIND:.kind,SPACE:.metadata.namespace,UID:.metadata.uid,NAME:.metadata.name"
+    command = ["kubectl", "--context=" + context, "--server=" + server, "get", "--no-headers", "--chunk-size=500", "-o", "custom-columns=" + columns]
+    # Unset, it leaves each object of a file in its own namespace.
+    if request.namespace:
+        command.append("--namespace=" + validate_namespace(request.namespace))
+    if request.selector:
+        command.append("--selector=" + request.selector)
+    command += ["--filename=" + name for name in request.filename or []]
+    if request.recursive:
+        command.append("--recursive")
+    run = subprocess.run([*command, "--", *request.targets], stdout=subprocess.PIPE, text=True)
+    if run.returncode:
+        raise ValueError("kubectl could not find every target. Check the context, the names and the namespace.")
+    found = [line.split(None, 3) for line in run.stdout.splitlines()]
+    if not found:
+        raise ValueError("No object matches. Check the context, the namespace and the labels.")
+    if any(len(row) != 4 or row[2] == "<none>" for row in found):
+        raise ValueError("kubectl named a target without a UID.")
+    return [(kind, "" if space == "<none>" else space, name.strip(), uid) for kind, space, uid, name in found]
 
 
 def namespace_page(api, name):
@@ -231,18 +222,11 @@ def namespace_page(api, name):
                 items=[item], count="1")
 
 
-def export(api, limit=500, request=None, namespace=""):
+def export(api, limit=500, namespace="", fallback=""):
     errors = []
+    taken = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     resources = discover(api, errors)
-    scope = namespace if request is None else scope_of(request, resources, namespace)
-    if scope:
-        validate_namespace(scope)
-    fallback = ""
-    if request and len(request.targets) == 1:
-        parts = request.targets[0].split("/")
-        if len(parts) == 2 and parts[0].lower() in ("ns", "namespace", "namespaces"):
-            fallback = validate_namespace(parts[1])
-
+    scope = namespace and validate_namespace(namespace)
     expected, lists, unavailable = [], [], []
     for resource in resources:
         version, plural, kind, scoped = resource
@@ -281,13 +265,18 @@ def export(api, limit=500, request=None, namespace=""):
     if discover(api, errors) != resources:
         errors.append("discovery changed during export")
     return dict(kind="ClaimInventory", apiVersion="claimloss/v2", namespace=scope,
-                expected=expected, lists=lists, errors=errors, unavailable=unavailable, discovery=resources)
+                taken=taken, expected=expected, lists=lists, errors=errors, unavailable=unavailable)
 
 
-def current():
+def current(context=None):
     fields = ["{.current-context}", "{.clusters[0].cluster.server}", "{.contexts[0].context.namespace}"]
     command = ["kubectl", "config", "view", "--minify", "-o", "jsonpath=" + '{"\\n"}'.join(fields)]
-    context, server, namespace = subprocess.check_output(command, text=True, timeout=15).split("\n")
+    if context:
+        command.append("--context=" + context)
+    run = subprocess.run(command, stdout=subprocess.PIPE, text=True, timeout=15)
+    if run.returncode:
+        raise ValueError("kubectl found no cluster to ask. Check KUBECONFIG and the context.")
+    context, server, namespace = run.stdout.split("\n")
     if "@" in urlsplit(server).netloc or "?" in server or "#" in server:
         raise ValueError("unexpected credentials, query or fragment in server URL")
     if not context.isprintable() or not server.isprintable() or not server.startswith(("https://", "http://")):

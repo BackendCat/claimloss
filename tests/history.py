@@ -47,7 +47,7 @@ def history(rng, path):
         run = subprocess.run([PROGRAM, "--inventory", str(path), target], text=True,
                              capture_output=True, timeout=8)
         assert run.returncode == expected, (rows, target, expected, run)
-        assert ("Nothing is lost" in run.stdout) == (expected == 0)
+        assert ("No claim, snapshot" in run.stdout) == (expected == 0)
 
     def code(lost):
         return 2 if 3 in lost else int(bool(lost))
@@ -58,7 +58,7 @@ def history(rng, path):
     cut = rng.randrange(len(original))
     check(original[:cut], 3)
     view = copy.deepcopy(raw)
-    view.update(apiVersion="claimloss/v2", namespace="lab", unavailable=["v1/secrets"])
+    view.update(namespace="lab", unavailable=["v1/secrets"])
     view["lists"].pop()
     minimum = removed(rows, [root], range(4))
     maximum = removed(rows, [root, 4, 5, 6, 7], range(4))

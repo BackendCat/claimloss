@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 
 PROGRAM = sys.argv.pop(1)
@@ -56,8 +57,9 @@ def inventory():
     content = obj("VolumeSnapshotContent", "content", "", SNAP,
                   spec=dict(volumeSnapshotRef=ref(shot), deletionPolicy="Retain"))
     lists = [resources("namespaces", ns), resources(MAP, a, b), resources(PVC, *claims),
-             resources(PV, *volumes), resources(SHOTS, shot), resources(CONTENTS, content)]
-    return dict(kind="ClaimInventory", apiVersion="claimloss/v1", errors=[], lists=lists,
+             resources(PV, *volumes), resources(SHOTS, shot), resources(CONTENTS, content),
+             resources("pods", obj("Pod", "writer", spec=dict(claims=["solo"], temporary=[])))]
+    return dict(kind="ClaimInventory", apiVersion="claimloss/v2", namespace="", unavailable=[], errors=[], lists=lists,
                 expected=[entry["apiVersion"] + "/" + entry["resource"] for entry in lists])
 
 
@@ -80,7 +82,7 @@ class Preview(unittest.TestCase):
         item(raw, PVC)["metadata"]["ownerReferences"] = [ref(book)]
         self.assertIn("Book/lab/b", self.preview(raw, 3, "crd/books.demo.dev"))
         self.preview(raw, 2, "crd/books.demo.dev", "ns/lab")
-        self.preview(raw, 2, "crd/books.demo.dev", "pvc/lab/solo")
+        self.preview(raw, 3, "crd/books.demo.dev", "pvc/lab/solo")
         book["metadata"]["finalizers"] = ["demo.dev/hold"]
         self.assertIn("lab/solo", self.preview(raw, 3, "crd/books.demo.dev"))
 
@@ -91,8 +93,8 @@ class Preview(unittest.TestCase):
         spaces["count"] = "2"
         page(raw, MAP)["items"][0]["metadata"]["namespace"] = "elsewhere"
         out = self.preview(raw, 3, "cm/lab/b")
-        self.assertIn("invalid owner scope", out)
-        self.assertNotIn("direct deletion", out)
+        self.assertIn("owner reference is invalid", out)
+        self.assertNotIn("you named it", out)
         item(raw, PVC)["metadata"]["ownerReferences"][0]["name"] = "replacement"
         self.preview(raw, 3, "cm/lab/b")
 
@@ -143,7 +145,7 @@ class Preview(unittest.TestCase):
             path.write_text(raw if isinstance(raw, str) else json.dumps(raw))
             run = subprocess.run([PROGRAM, "--inventory", str(path), *targets], capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, status, (run.stdout, run.stderr))
-        self.assertEqual("Nothing is lost" in run.stdout, status == 0)
+        self.assertEqual("No claim, snapshot" in run.stdout, status == 0)
         return run.stdout
 
     def test_roots(self):
@@ -164,19 +166,20 @@ class Preview(unittest.TestCase):
         raw = inventory()
         volume = item(raw, PV)
         volume["spec"]["size"] = "4Gi"
-        pod = obj("Pod", "writer", spec=dict(claims=["solo"]))
-        raw[LIST].append(resources("pods", pod))
-        raw["expected"].append("v1/pods")
+        raw["context"] = "aws:eks/prod"
         out = self.preview(raw, 2, "ns/lab")
+        self.assertTrue(out.startswith("LOSS. Claims that go: 2. Disks set to Delete: 1. Disks unknown: 0. Snapshots that go: 1."))
         self.assertIn("Claim lab/solo (4Gi)", out)
         self.assertIn("Pod/lab/writer", out)
-        self.assertIn("kubectl patch pv solo --type=json", out)
+        self.assertIn("kubectl --context=aws:eks/prod patch pv solo --type=json", out)
         self.assertIn("/spec/claimRef/uid", out)
         self.assertIn("volumeName", out)
         self.assertEqual(out.count("Snapshot lab/copy"), 1)
         self.assertLess(out.index("Claim lab/shared"), out.index("Snapshot lab/copy"))
+        raw["context"] = "prod; reboot"
+        self.assertIn("  kubectl patch pv solo", self.preview(raw, 2, "ns/lab"))
         volume["metadata"]["uid"] = "evil'uid"
-        self.assertNotIn("kubectl patch", self.preview(raw, 3, "cm/lab/a"))
+        self.assertNotIn("--type=json", self.preview(raw, 3, "cm/lab/a"))
 
     def test_storage(self):
         raw = inventory()
@@ -224,7 +227,7 @@ class Preview(unittest.TestCase):
 
     def test_scoped(self):
         raw = inventory()
-        raw.update(apiVersion="claimloss/v2", namespace="lab", unavailable=["v1/persistentvolumes"])
+        raw.update(namespace="lab", unavailable=["v1/persistentvolumes"])
         raw[LIST].remove(page(raw, PV))
         self.preview(raw, 0, "cm/b")
         self.assertIn("lab/solo", self.preview(raw, 3, "cm/a"))
@@ -248,7 +251,7 @@ class Preview(unittest.TestCase):
             raw = inventory()
             missing = page(raw, plural)
             raw[LIST].remove(missing)
-            raw.update(apiVersion="claimloss/v2", namespace="lab",
+            raw.update(namespace="lab",
                        unavailable=[missing["apiVersion"] + "/" + plural])
             self.preview(raw, 3, "cm/b")
 
@@ -271,11 +274,80 @@ class Preview(unittest.TestCase):
             self.preview(inventory(), 3, "-n", "wrong", "-f", str(path))
             self.preview(inventory(), 0, "-n", "lab", "-f", str(path))
         raw = inventory()
-        raw.update(apiVersion="claimloss/v2", namespace="lab", unavailable=[])
+        raw.update(namespace="lab", unavailable=[])
         for name in (MAP, "namespaces"):
             item(raw, name)["metadata"]["deletionTimestamp"] = "now"
             self.preview(raw, 3, "cm/b")
             del item(raw, name)["metadata"]["deletionTimestamp"]
+
+    def test_scratch(self):
+        raw = inventory()
+        pods = page(raw, "pods")
+        pods["items"] = [obj("Pod", f"cache-{i}", spec=dict(claims=[], temporary=["data"])) for i in range(12)]
+        pods["count"] = "12"
+        out = self.preview(raw, 4, "pod/lab/cache-0")
+        self.assertEqual(out, "Files in emptyDir data go with Pod/lab/cache-0.\n")
+        self.assertIn("2 more Pods", self.preview(raw, 2, "ns/lab"))
+        self.preview(raw, 0, "cm/lab/b")
+        pods["items"][0]["metadata"]["ownerReferences"] = [ref(page(raw, MAP)["items"][1])]
+        self.preview(raw, 4, "cm/lab/b")
+        raw[LIST].remove(pods)
+        raw.update(namespace="lab", unavailable=["v1/pods"])
+        self.preview(raw, 3, "cm/b")
+
+    def test_operator(self):
+        raw = inventory()
+        database = obj("Database", "main", version="sql.example/v1")
+        raw[LIST].append(resources("databases", database))
+        raw["expected"].append("sql.example/v1/databases")
+        self.preview(raw, 3, "database/lab/main")
+        # The namespace takes each claim beside it, and all of them are named.
+        self.preview(raw, 2, "ns/lab")
+        self.preview(raw, 0, "cm/lab/b")
+
+    def test_node(self):
+        raw = inventory()
+        raw[LIST].append(resources("nodes", obj("Node", "one", "")))
+        raw["expected"].append("v1/nodes")
+        self.preview(raw, 3, "node/one")
+
+    def test_unrelated(self):
+        """Trouble elsewhere in the cluster is no reason to answer unknown."""
+        raw = inventory()
+        spaces = page(raw, "namespaces")
+        spaces["items"].append(obj("Namespace", "busy", ""))
+        spaces["count"] = "2"
+        pods = page(raw, "pods")
+        pods["items"].append(obj("Pod", "leaving", "busy", spec=dict(claims=[], temporary=["data"])))
+        pods["count"] = "2"
+        pods["items"][1]["metadata"].update(deletionTimestamp="now")
+        self.preview(raw, 0, "cm/lab/b")
+        pods["items"][1]["metadata"]["ownerReferences"] = [dict(ref(page(raw, MAP)["items"][0]), uid="vanished")]
+        self.preview(raw, 3, "cm/lab/b")
+        pods["items"][1]["spec"]["temporary"] = []
+        self.preview(raw, 0, "cm/lab/b")
+        for name, target in [("namespaces", "ns/busy"), (PVC, "pvc/lab/solo"), (SHOTS, "volumesnapshot/lab/copy")]:
+            item(raw, name)["metadata"]["deletionTimestamp"] = "now"
+            self.preview(raw, 3, target)
+            del item(raw, name)["metadata"]["deletionTimestamp"]
+        # The surviving owner is on its way out too.
+        page(raw, MAP)["items"][0]["metadata"]["deletionTimestamp"] = "now"
+        self.preview(raw, 3, "cm/lab/b")
+
+    def test_saved(self):
+        raw = inventory()
+        raw.update(taken="2026-12-01T10:00:00Z", context="prod", server="https://10.0.0.1:6443")
+        out = self.preview(raw, 0, "cm/lab/b")
+        self.assertTrue(out.startswith("Inventory of 2026-12-01T10:00:00Z. Context prod  Server https://10.0.0.1:6443\n"))
+        out = self.preview(raw, 2, "-n", "lab", "cm", "a", "b")
+        self.assertIn("lab/shared", out)
+
+    def test_usage(self):
+        for words in [[], ["pvc"], ["pvc", "--all", "-l", "a=b"], ["pvc/a", "--all"], ["pvc/a", "b"], ["pvc", ""],
+                      ["pvc", "-l", ""], ["-f", "x", "pvc/a"], ["-f", ""], ["-R", "pvc/a"], ["-n", "", "pvc/a"],
+                      ["--inventory", "x", "pvc", "--all"], ["--inventory", "x", "--context", "y", "pvc/a"]]:
+            run = subprocess.run([PROGRAM, *words], capture_output=True, env=dict(PATH="/usr/bin:/bin", KUBECONFIG="/dev/null"))
+            self.assertEqual(run.returncode, 64, (words, run))
 
     def test_deep(self):
         raw = inventory()
@@ -326,8 +398,30 @@ class Projection(unittest.TestCase):
             with self.assertRaises(ValueError):
                 EXPORT["collect"](api, ("v1", "configmaps", "ConfigMap", True), 1)
 
+    def test_resolve(self):
+        """kubectl finds the targets, so a name means what it means to kubectl delete."""
+        with tempfile.TemporaryDirectory() as folder:
+            fake = Path(folder) / "kubectl"
+            fake.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\ncat "$0.out"\nexit "$(cat "$0.status")"\n')
+            fake.chmod(0o700)
+            request = Mock(namespace="lab", selector=None, filename=["a", "-"], recursive=False, targets=[])
+
+            def resolve(output, status=0):
+                Path(str(fake) + ".out").write_text(output)
+                Path(str(fake) + ".status").write_text(str(status))
+                with patch.dict("os.environ", PATH=folder + ":/usr/bin:/bin"):
+                    return EXPORT["resolve"]("prod", "https://x", request)
+
+            self.assertEqual(resolve("Namespace   <none>   1-2   lab\nPod  lab  3-4  a b \n"),
+                             [("Namespace", "", "lab", "1-2"), ("Pod", "lab", "a b", "3-4")])
+            words = Path(str(fake) + ".args").read_text().split("\n")
+            for word in ["--context=prod", "--server=https://x", "--namespace=lab", "get", "--filename=-"]:
+                self.assertIn(word, words)
+            for output, status in [("Pod lab 1 a\n", 1), ("", 0), ("Pod lab <none> a\n", 0), ("Pod lab\n", 0)]:
+                with self.assertRaises(ValueError):
+                    resolve(output, status)
+
     def test_get_only(self):
-        from unittest.mock import Mock
         proxy = EXPORT["Proxy"]("/unused")
         proxy.request = Mock()
         response = Mock(status=200)
@@ -339,9 +433,10 @@ class Projection(unittest.TestCase):
     def test_pods(self):
         pod = obj("Pod", "reader", spec=dict(containers=[dict(env=["CANARY"])],
                   volumes=[dict(persistentVolumeClaim=dict(claimName="solo")),
+                           dict(name="files", emptyDir={}), dict(name="ram", emptyDir=dict(medium="Memory")),
                            dict(name="tmp", ephemeral={})]))
         projected = EXPORT["project"](pod, ("v1", "pods", "Pod", True))
-        self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"]})
+        self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"], "temporary": ["files"]})
         self.assertNotIn("CANARY", json.dumps(projected))
 
     def test_metadata(self):
