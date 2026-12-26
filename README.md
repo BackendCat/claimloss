@@ -89,7 +89,7 @@ These can still take data after a 0:
 
 It can also say too much: it names a claim that Helm keeps by `helm.sh/resource-policy: keep`, and `Delete` on a volume without a provisioner may delete nothing. It assumes background deletion, the default of kubectl. OpenShift is not tested.
 
-It keeps the lists of the cluster in memory. With 5,000 objects an answer took 0.3 seconds on a quiet test server and 1.7 on a busy one.
+It keeps all lists in memory. With 5,000 objects an answer took 0.3 seconds on a quiet test server and 1.7 on a busy one.
 
 ## What is proved
 
