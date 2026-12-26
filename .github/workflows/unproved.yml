@@ -16,7 +16,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable/reference@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - uses: BackendCat/rattle-prebuilt/portable/reference@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
         with:
           token: ${{ github.token }}
 
@@ -26,10 +26,13 @@ jobs:
     if: github.event_name == 'push' && github.ref_type == 'tag' && !github.event.deleted
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      answers: ${{ steps.record.outputs.answers }}
     permissions:
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - id: record
+        uses: BackendCat/rattle-prebuilt/portable@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
         with:
           app: claimloss
 
@@ -52,13 +55,14 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+      - uses: BackendCat/rattle-prebuilt/portable@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
         with:
           app: claimloss
+          answers: ${{ needs.answers.outputs.answers }}
           target: ${{ matrix.target }}
 
   attest-extras:
-    needs: native
+    needs: [answers, native]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -69,25 +73,27 @@ jobs:
       digest: ${{ steps.check.outputs.digest }}
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+        uses: BackendCat/rattle-prebuilt/portable/gate@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
         with:
           name: claimloss
+          answers: ${{ needs.answers.outputs.answers }}
           token: ${{ github.token }}
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: "checked/*-unproved.tar.gz"
 
   attach-extras:
-    needs: attest-extras
+    needs: [answers, attest-extras]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@c6fa6fa9b64bf396f3f2ada93b5979e59d411c9e
+        uses: BackendCat/rattle-prebuilt/portable/gate@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
         with:
           name: claimloss
+          answers: ${{ needs.answers.outputs.answers }}
           token: ${{ github.token }}
           draft: 'yes'
       - name: Attach only the signed bytes to the existing draft
