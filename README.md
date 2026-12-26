@@ -1,105 +1,133 @@
 # claimloss
 
-Draft. Preview a background deletion before removing objects. The executable
-reads files offline. A separate Python 3.10+ collector uses kubectl for
-discovery and lists. It requires an explicit KUBECONFIG. Use a trusted
-configuration for the intended cluster. Protect the export. Resource names,
-UIDs, owner links and CSI volume handles reveal infrastructure.
+Preview Kubernetes claim and snapshot loss before deleting objects together.
+`kubectl claimloss namespace/monitoring` shows the current context and server first.
 
+[![Rattle 3237c1496](https://img.shields.io/badge/Rattle-3237c1496-blue)](https://github.com/anthropics/rattle/commit/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+[![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-blue)](#install)
+[![MIT license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+Try the archive in a minute on Linux x86_64 with Python 3.10+.
+The [example](#example) uses made-up data. Live checks also need [kubectl](#install).
+
+## Example
+
+Would removing the monitoring namespace cost the collector its disk?
+Run in an empty folder with Bash. The example exits 2. Leave the printed patch alone.
+
+<!-- script -->
 ```sh
-umask 077
-./inventory > inventory.json
-claimloss -f inventory.json namespace/demo
-claimloss -f inventory.json cm/demo/a cm/demo/b
-claimloss -f inventory.json pvc/demo/shared
-claimloss -f inventory.json --prune rendered-old rendered-new
+curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz
+curl -fsSLO https://github.com/BackendCat/claimloss/releases/download/v0.1.0/claimloss-0.1.0-linux-x86_64.tar.gz.sha256
+sha256sum -c claimloss-0.1.0-linux-x86_64.tar.gz.sha256
+tar -xzf claimloss-0.1.0-linux-x86_64.tar.gz
+cd claimloss-0.1.0-linux-x86_64
+./claimloss --inventory monitoring.json ns/monitoring
 ```
+<!-- output -->
+```text
+claimloss-0.1.0-linux-x86_64.tar.gz: OK
+Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. PV metrics-data requests disk deletion (Delete).
+  Referenced by Pod/monitoring/collector.
+  To keep this PV after claim deletion, check your context, then run
+  kubectl patch pv metrics-data --type=json -p='[{"op":"test","path":"/metadata/uid","value":"volume"},{"op":"test","path":"/spec/claimRef/uid","value":"claim"},{"op":"replace","path":"/spec/persistentVolumeReclaimPolicy","value":"Retain"}]'
+```
+<!-- status 2 -->
 
-Put the binary on PATH as claimloss and link kubectl-claimloss to it.
-Then `kubectl claimloss -f inventory.json namespace/demo` runs the same
-program. Namespaced targets use KIND/NAMESPACE/NAME. Cluster targets use
-KIND/NAME. Kinds are case insensitive. Short forms are cm, ns, pvc, pv and
-crd. Use uid/UID for ambiguous names. Multiple targets go together.
+A typo stops the check.
 
-| Exit | Meaning |
+<!-- script -->
+```sh
+./claimloss --inventory monitoring.json ns/missing
+```
+<!-- output -->
+```text
+Unknown. Target "ns/missing" missing.
+```
+<!-- status 3 -->
+
+## Install
+
+Keep the extracted directory together. Run `export PATH="$PWD:$PATH"`
+inside it. The link `kubectl-claimloss` calls the same program.
+The archive includes the compiled engine. Rattle is a language with checked
+proofs. [Building](CONTRIBUTING.md) uses Rattle at
+`3237c1496bb7566637d2bacf51c67d8c984d4e56`.
+
+## Before deleting
+
+Check the first line against the intended cluster. Live mode uses your
+current kubectl context. Trust its configuration and credential helpers.
+The preview sends GET requests. It prints advice without executing it.
+A Retain patch changes the cluster if you run it yourself.
+
+* `kubectl claimloss -n x configmap/a` includes claims losing their last owner.
+* `kubectl claimloss -n x cm/a cm/b` removes both in one calculation.
+* `kubectl claimloss -n x cm -l app=x` asks the server for matching names.
+* `kubectl claimloss -f manifest.yaml` removes the listed objects in the preview.
+* `claimloss --inventory private.json --prune old new` checks rendered folders.
+
+For pipelines, set KUBECONFIG explicitly. In a new private folder run
+`umask 077`, then `inventory > private.json` and
+`claimloss --inventory private.json ns/monitoring`. Check both exits.
+Remove the private export afterwards. Names and storage handles are sensitive.
+Live mode keeps its inventory in anonymous memory.
+
+| Exit | Preview |
 | --- | --- |
-| 0 | Complete evidence and no claim or snapshot loss under the rule |
-| 1 | Claim or snapshot goes, no verified claim PV requesting Delete |
-| 2 | Affected claim on a bound PV with Delete |
-| 3 | Unknown, including partial input. Read any known losses too |
-| 64 | Usage or help |
+| 0 | No claim or snapshot goes under this rule |
+| 1 | Loss without a confirmed Delete PV |
+| 2 | A bound claim goes and its PV requests disk deletion |
+| 3 | Unknown. Read any losses shown |
+| 64 | Usage error |
 
-Fail a pipeline on any nonzero status, including process errors. Run both
-steps even on an incomplete export to see known losses. Keep both exit codes.
-Use a new file for each run. Example for a pipeline with KUBECONFIG set
+Stop on any nonzero exit. Keep stderr. Help and version exit zero.
 
-```sh
-umask 077
-folder=$(mktemp -d) || exit 3
-collected=0
-./inventory > "$folder/objects.json" || collected=$?
-result=0
-claimloss -f "$folder/objects.json" namespace/demo || result=$?
-[ "$collected" = 0 ] || exit 3
-exit "$result"
-```
+## Cluster reads
 
-## What goes
+GET `/apis`, `/api/v1` and `/apis/GROUP/VERSION` twice for discovery.
+List each top-level listable resource once per group and resource, in pages
+of 500. Skip ComponentStatus and duplicate Events. Request metadata for
+Secrets and most kinds. Read full Pods, PVCs, PVs, StatefulSets, CRDs,
+VolumeSnapshots and VolumeSnapshotContents. Discard Secret bodies,
+annotations and container settings.
 
-Start with the targets. Include the members of removed namespaces, instances
-of removed CRDs and objects with at least one owner and every owner removed.
-Repeat until stable. A cycle with no trigger survives. Print marked claims
-with Delete requests ahead of other claims. Check both binding directions
-including the claim UID. Retain requires manual recovery. Delete requests
-can fail. Pending claims can race provisioning. Snapshots can disappear
-with the namespace. Their content has its own policy. Source names can be
-reused. A clone or restore can diverge. Two PVs naming one CSI disk can
-lose it together. Check a restore before acting.
+For one namespaced target scope, GET its Namespace by name, list locally
+and check PVs and snapshot contents globally. A selector adds a filtered
+list. Namespace deletion needs global coverage. A denied global list
+can trigger a local retry for known losses.
 
-This is a fixed inventory model. Use background propagation. In particular,
-foreground deletion can stall and orphaning can remove links. StatefulSet
-retention and generic ephemeral volumes use observed owner references.
-Scale changes, newly written owners, webhooks and operator side effects
-are outside the rule. Recheck the graph and target UIDs before acting.
-Independent lists do not form an atomic cluster snapshot.
+## Guarantees
 
-## Inputs
+In a build with proofs the core finds the least set closed under direct
+removal, namespace membership, CRD removal and loss of all owners.
+An untriggered cycle stays. Read the [rule](specs/Lib.antt).
+An incorrect UID join before that calculation can still mislead.
 
-A kubectl JSON object or List gives a partial preview with status 3. For
-coverage use the collector. It discovers listable resources and checks
-discovery again, follows continuation tokens within each revision and
-records failures. It uses PartialObjectMetadataList for Secrets and other
-objects except PVs, PVCs, snapshot objects and contents, StatefulSets and
-CRDs. It discards annotations, labels and Secret bodies. There is no full
-object fallback for denied metadata. Kubernetes list permission on Secrets
-can allow reading their values. Do not expand a user's role to obtain a
-clear result. Denied lists remain visible. A list that disappears from
-discovery altogether cannot be reconstructed from the file.
+## Limits
 
-The claimloss/v1 ClaimInventory holds expected resource IDs, errors and
-lists. Each list records apiVersion, resource, kind, namespaced, count
-(decimal string), metadata.resourceVersion, metadata.continue and items.
-Each projected item includes metadata.uid and explicit ownerReferences.
-A failed list leaves an empty slot. Treat the collector and the inventory
-as trusted inputs. A fabricated, edited or stale file can mislead.
+Use background deletion. Lists can race. A policy records intent.
+Finalizers, provisioning and operators can change the outcome. A Pod
+reference says nothing about actual I/O. Check a restore before acting.
+Large inventories can exhaust memory. Unproved builds lack proof checks.
 
-For --prune, supply two directories of rendered resources. One document
-per .yaml, .yml or .json file. Use explicit namespaces. Empty after means
-all prior identities go. Empty before, duplicates, symbolic links, unknown
-kinds and unsupported files cause status 3. The YAML profile rejects
-anchors, aliases and tags. The difference uses group, kind, namespace and
-name. Removed identities must resolve in the inventory. Prune candidates
-go to stderr. This models removing the difference. It does not implement
-Flux or Argo CD tracking, hooks, options or rendering.
+Five loopback runs of `kubectl claimloss ns/bulk` with 5,000 ConfigMaps
+on Kubernetes 1.38.0 and AMD EPYC 9575F took 0.274 to 0.355 seconds.
+Remote lists add network delay.
 
-## Checks
+## Compared to
 
-The Rattle target is //cli:claimloss on x86_64 Linux. Run //:laws and
-//third_party/coilson:coilson_test through the Rattle build. Then run
-`python3 tests/check.py /path/to/claimloss -v`. See [lab](tests/lab/README.md)
-and [sources](SOURCES.md).
+[topo-impact](https://github.com/spro1/kubectl-topo-impact) traces broader
+outages. [kubectl-tree](https://github.com/ahmetb/kubectl-tree) draws
+ownership. [Velero](https://velero.io/docs/main/) backs up and restores.
+Use claimloss for the joint deletion question.
 
-The total library proves closure, claim selection and evidence requirements
-on normalized indexed rows and list records. See proofs/Exact.antt. The
-projection, identity joins, folder difference, rendering and actual
-controller or storage behavior lack this functional proof.
+## Documentation
+
+* [Guarantees](docs/guarantees.md) covers scope, evidence and failure modes.
+* [Pruning](docs/prune.md) covers Flux, Argo CD and CI.
+* [Controller checks](tests/lab/README.md) reproduces the lab.
+
+## License
+
+[MIT](LICENSE). See [third-party sources](SOURCES.md).
