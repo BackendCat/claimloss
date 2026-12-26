@@ -32,10 +32,10 @@ Linux x86-64, Python 3.10+, kubectl for live use.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.0/claimloss-0.2.0-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c claimloss-0.2.0-linux-x86_64.tar.gz.sha256 &&
-  tar -xf claimloss-0.2.0-linux-x86_64.tar.gz &&
-  cd claimloss-0.2.0-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.2.1/claimloss-0.2.1-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.2.1-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.2.1-linux-x86_64.tar.gz &&
+  cd claimloss-0.2.1-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
