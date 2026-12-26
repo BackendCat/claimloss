@@ -1,0 +1,45 @@
+{
+  "kind": "ClaimInventory", "apiVersion": "claimloss/v2",
+  "namespace": "", "defaultNamespace": "monitoring",
+  "errors": [], "unavailable": [],
+  "expected": ["v1/namespaces", "v1/persistentvolumeclaims", "v1/persistentvolumes", "v1/pods"],
+  "lists": [
+    {
+      "apiVersion": "v1", "kind": "Namespace", "resource": "namespaces", "namespaced": false,
+      "metadata": {"resourceVersion": "21", "continue": ""}, "count": "1",
+      "items": [
+        {"apiVersion": "v1", "kind": "Namespace",
+         "metadata": {"name": "monitoring", "uid": "space", "ownerReferences": []}}
+      ]
+    },
+    {
+      "apiVersion": "v1", "kind": "PersistentVolumeClaim", "resource": "persistentvolumeclaims", "namespaced": true,
+      "metadata": {"resourceVersion": "22", "continue": ""}, "count": "1",
+      "items": [
+        {"apiVersion": "v1", "kind": "PersistentVolumeClaim",
+         "metadata": {"namespace": "monitoring", "name": "metrics", "uid": "claim", "ownerReferences": []},
+         "spec": {"volumeName": "metrics-data", "size": "8Gi"}, "status": {"phase": "Bound"}}
+      ]
+    },
+    {
+      "apiVersion": "v1", "kind": "PersistentVolume", "resource": "persistentvolumes", "namespaced": false,
+      "metadata": {"resourceVersion": "23", "continue": ""}, "count": "1",
+      "items": [
+        {"apiVersion": "v1", "kind": "PersistentVolume",
+         "metadata": {"name": "metrics-data", "uid": "volume", "ownerReferences": []},
+         "spec": {"size": "8Gi", "persistentVolumeReclaimPolicy": "Delete",
+                  "claimRef": {"namespace": "monitoring", "name": "metrics", "uid": "claim"}},
+         "status": {"phase": "Bound"}}
+      ]
+    },
+    {
+      "apiVersion": "v1", "kind": "Pod", "resource": "pods", "namespaced": true,
+      "metadata": {"resourceVersion": "24", "continue": ""}, "count": "1",
+      "items": [
+        {"apiVersion": "v1", "kind": "Pod",
+         "metadata": {"namespace": "monitoring", "name": "collector", "uid": "pod", "ownerReferences": []},
+         "spec": {"claims": ["metrics"]}}
+      ]
+    }
+  ]
+}
