@@ -71,7 +71,7 @@ Stuck in `Terminating`? Before forcing deletion, ask about the claim for the com
 | 0 | No claim, snapshot or `emptyDir` volume goes |
 | 1 | A claim or snapshot goes without a `Delete` disk |
 | 2 | A claim goes with a `Delete` disk |
-| 3 | Incomplete input, possible operator losses or write failure. Known losses appear when possible |
+| 3 | Incomplete input, possible operator losses or stdout failure. Stop on any error |
 | 4 | Only `emptyDir` loss detected |
 | 64 | Invalid arguments |
 

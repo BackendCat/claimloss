@@ -36,7 +36,7 @@ For example, to stop if collection began more than five minutes ago, run
 ./claimloss --inventory cluster.json --max-age 300 namespace monitoring
 ```
 
-For an older file the answer includes this warning on standard error and the exit is 3.
+Older files give 3. A failed stderr write can interrupt this warning.
 
 ```text
 Unknown. Inventory too old. Export again to a new file.
