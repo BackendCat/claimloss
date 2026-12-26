@@ -1,6 +1,7 @@
-from Rattle.claims.specs use affected, contains, clear
-from native.Bool use eqb
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌≤◌, ◌<◌
+from Rattle.claims.specs use affected, contains, clear, verdict
+from std.Option use Option, none, some
+from Rattle.claims.specs use Page, listed, recorded, covered, identified
+from Prim.Native.Nat use ℕ, suc, zero, ◌≤◌, ◌<◌
 from native.List use length, get_or
 from std.Bool use Bool, false, true, false≢true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌∷◌, ◌++◌
@@ -148,3 +149,39 @@ pub clear_requires : (prefix : List Evidence) (e : Evidence) (rest : List Eviden
   (e.0 ≡ true) × (e.1 ≡ true) × (e.2 ≡ true)
 clear_requires prefix e rest removed uncertain h =
   no_gap prefix e rest (clear_evidence (prefix ++ (e ∷ rest)) removed uncertain h).0
+
+listed_at : (before : List (Option Page)) (slot : Option Page) (after : List (Option Page)) →
+  listed (before ++ (slot ∷ after)) ≡ true → recorded slot ≡ true
+listed_at [] slot after h = grind
+listed_at (x ∷ xs) slot after h = listed_at xs slot after (grind)
+
+pub every_kind : (n : ℕ) (before : List (Option Page)) (slot : Option Page) (after : List (Option Page)) →
+  covered n (before ++ (slot ∷ after)) ≡ true →
+  (p : Page) × (slot ≡ some p) × (0 < p.0) × (p.1 ≡ 0) × (p.2 ≡ length p.3) × (identified p.3 ≡ true)
+every_kind n before none after h = absurd (false≢true (listed_at before none after (grind)))
+every_kind n before (some p) after h =
+  let e = listed_at before (some p) after (grind) in (p, refl, grind, grind, grind, grind)
+
+pub each_uid : (before : List ℕ) (size : ℕ) (after : List ℕ) →
+  identified (before ++ (size ∷ after)) ≡ true → 0 < size
+each_uid [] size after h = grind
+each_uid (x ∷ xs) size after h = each_uid xs size after (grind)
+
+pub discovery_size : (n : ℕ) (slots : List (Option Page)) →
+  covered n slots ≡ true → (0 < n) × (n ≡ length slots)
+discovery_size n slots h = grind
+
+pub accepted : (n : ℕ) (pages : List (Option Page)) (checks : List Evidence) (removed : List ℕ) (severity : ℕ) →
+  verdict n pages checks removed severity ≡ 0 →
+  (covered n pages ≡ true) × (clear checks removed false ≡ true) × (severity ≡ 0)
+accepted n pages checks removed severity h = grind
+
+pub no_loss : (n : ℕ) (pages : List (Option Page)) (checks : List Evidence)
+  (rows : List Row) (indices : List ℕ) (severity i : ℕ) →
+  verdict n pages checks (affected indices (closure rows)) severity ≡ 0 →
+  contains i indices ≡ true → ((b : Marks) → Closed rows b → Gone b i) → ⊥
+no_loss n pages checks rows indices severity i h claim gone =
+  let proof = accepted n pages checks (affected indices (closure rows)) severity h in
+  let empty = (clear_evidence checks (affected indices (closure rows)) false proof.1).1 in
+  let found = (claims_exact rows indices i).1 (claim, gone) in
+  false≢true (rw empty at found)

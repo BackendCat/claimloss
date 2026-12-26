@@ -101,3 +101,50 @@ pub fn clear(checks: &[Evidence], removed: &[usize], uncertain: bool) -> bool
 
 #[cfg(test)]
 mod tests;
+
+/// Byte lengths of revision and continuation, declared count and UID lengths.
+pub type Page = (usize, usize, usize, Vec<usize>);
+
+pub fn covered(expected: usize, pages: &[Option<Page>]) -> bool
+    ensures { result ≡ specs.covered expected pages.now }
+{
+    if expected == 0 || expected != pages.len() {
+        return false;
+    }
+    for slot in pages {
+        if !recorded(slot) {
+            return false;
+        }
+    }
+    true
+}
+
+fn recorded(slot: &Option<Page>) -> bool
+    ensures { result ≡ specs.recorded slot.now }
+{
+    let Some(page) = slot else { return false; };
+    page.0 > 0 && page.1 == 0 && page.2 == page.3.len() && identified(&page.3)
+}
+
+fn identified(lengths: &[usize]) -> bool
+    ensures { result ≡ specs.identified lengths.now }
+{
+    for &size in lengths {
+        if size == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn verdict(expected: usize, pages: &[Option<Page>], checks: &[Evidence], removed: &[usize], severity: u8) -> u8
+    ensures { result ≡ specs.verdict expected pages.now checks.now removed.now severity }
+{
+    if !covered(expected, pages) || !complete(checks) {
+        return 3;
+    }
+    if severity != 0 {
+        return severity;
+    }
+    if clear(checks, removed, false) { 0 } else { 3 }
+}

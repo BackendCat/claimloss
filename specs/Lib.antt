@@ -1,4 +1,5 @@
-from native.Bool use eqb
+from native.Bool use eqb, ltb
+from std.Option use Option, some, none
 from Prim.Native.Nat use ℕ
 from native.List use length, get_or
 from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, cond
@@ -55,3 +56,29 @@ clear [] removed uncertain = false
 clear (e ∷ rest) [] false = complete (e ∷ rest)
 clear (e ∷ rest) [] true = false
 clear (e ∷ rest) (_ ∷ more) uncertain = false
+
+-- Normalized list slots follow discovery order. None means no listing.
+-- A present slot records byte lengths of revision and continuation,
+-- the declared count and the byte lengths of the item UIDs.
+abbrev pub Page : Type 0
+Page = ℕ × ℕ × ℕ × List ℕ
+
+abbrev pub identified : List ℕ → Bool
+identified [] = true
+identified (n ∷ rest) = ltb 0 n && identified rest
+
+abbrev pub recorded : Option Page → Bool
+recorded none = false
+recorded (some p) = ltb 0 p.0 && eqb p.1 0 && eqb p.2 (length p.3) && identified p.3
+
+abbrev pub listed : List (Option Page) → Bool
+listed [] = true
+listed (slot ∷ slots) = recorded slot && listed slots
+
+abbrev pub covered : ℕ → List (Option Page) → Bool
+covered expected pages = ltb 0 expected && eqb expected (length pages) && listed pages
+
+abbrev pub verdict : ℕ → List (Option Page) → List Evidence → List ℕ → ℕ → ℕ
+verdict n pages checks removed severity =
+  cond (covered n pages && complete checks)
+    (cond (eqb severity 0) (cond (clear checks removed false) 0 3) severity) 3

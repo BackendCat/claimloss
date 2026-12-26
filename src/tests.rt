@@ -36,3 +36,13 @@ fn require_evidence() {
     assert!(!clear(&[ok, (true, false, true)], &[], false));
     assert!(!clear(&[ok, (true, true, false)], &[], false));
 }
+
+#[test]
+fn require_whole_pages() {
+    assert!(super::covered(1, &[Some((2, 0, 1, vec![3]))]));
+    assert!(!super::covered(2, &[Some((2, 0, 1, vec![3]))]));
+    assert!(!super::covered(1, &[None]));
+    assert!(!super::covered(1, &[Some((2, 1, 1, vec![3]))]));
+    assert!(!super::covered(1, &[Some((2, 0, 1, vec![0]))]));
+    assert!(!super::covered(1, &[Some((2, 0, 2, vec![3]))]));
+}

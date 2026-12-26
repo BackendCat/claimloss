@@ -33,6 +33,10 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         }
         pending.push(name.as_str());
     }
+    audit.expected = pending.len();
+    for _ in &pending {
+        audit.pages.push(None);
+    }
     for name in CORE {
         if !pending.contains(&name) {
             audit.gap(format!("Discovery lacks {}.", name));
@@ -45,7 +49,9 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         let Some(pos) = pending.iter().position(|key| *key == id.as_str()) else {
             return Err(format!("Unexpected or repeated list {}.", id));
         };
-        pending.swap_remove(pos);
+        if audit.pages[pos].is_some() {
+            return Err(format!("Repeated list {}.", id));
+        }
         let kind = required(list, "kind")?;
         let Some(Json::Bool(scoped)) = list.get("namespaced") else {
             return Err(format!("Missing scope for {}.", id));
@@ -59,23 +65,32 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
 
         let items = array(list, "items")?;
         let meta = metadata(list)?;
-        let finished = matches!(meta.get("continue"), Some(Json::String(value)) if value.is_empty())
-            && meta.get("remainingItemCount").is_none() && text(list, "count") == format!("{}", items.len());
+        let Some(Json::String(token)) = meta.get("continue") else {
+            return Err(format!("Missing page marker for {}.", id));
+        };
+        let count = text(list, "count").parse::<usize>().map_err(|_| format!("Invalid count for {}.", id))?;
+        let finished = token.is_empty()
+            && meta.get("remainingItemCount").is_none() && count == items.len();
         let listed = !text(meta, "resourceVersion").is_empty();
         audit.checks.push((listed, true, finished));
         if !finished || !listed {
             audit.gap(format!("Unfinished list {}.", id));
         }
+        let mut lengths = Vec::new();
         for item in items {
             let obj = object(item)?;
             if obj.kind != kind || text(item, "apiVersion") != version || *scoped == obj.space.is_empty() {
                 return Err(format!("Object disagrees with {}.", id));
             }
+            lengths.push(obj.uid.len());
             objects.push(obj);
         }
+        audit.pages[pos] = Some((text(meta, "resourceVersion").len(), token.len(), count, lengths));
     }
-    for id in pending {
-        audit.gap(format!("Missing list {}.", id));
+    for (pos, id) in pending.iter().enumerate() {
+        if audit.pages[pos].is_none() {
+            audit.gap(format!("Missing list {}.", id));
+        }
     }
     Ok(objects)
 }
