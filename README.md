@@ -109,7 +109,7 @@ Rattle checks that the rule finds exactly the deletions in the supplied graph. E
 
 - [topo-impact](https://github.com/spro1/kubectl-topo-impact) maps dependencies and reclaim policies on a dashboard.
 - [can-i-lose-data](https://github.com/mochiwright/can-i-lose-data) shows which accounts could destroy data for good.
-- [kubectl-tree](https://github.com/ahmetb/kubectl-tree) draws the owners of one object.
+- [kubectl-tree](https://github.com/ahmetb/kubectl-tree) shows an object's dependants.
 - [Velero](https://velero.io) makes backups and restores them. No preview replaces that.
 - `kubectl delete --dry-run=server` checks rights and admission on the real server. It names only the objects that you named.
 
