@@ -38,9 +38,17 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
         _ => return Err(String::from("Unknown inventory version.")),
     }
     let errors = array(raw, "errors")?;
+    let mut forbidden = 0;
     for error in errors {
         let Json::String(message) = error else { return Err(String::from("Bad export error.")); };
-        audit.gap(format!("Export failed for {:?}", message));
+        if message.ends_with(" HTTP 403") {
+            forbidden += 1;
+        } else {
+            audit.gap(format!("Export failed for {:?}", message));
+        }
+    }
+    if forbidden > 0 {
+        audit.gap(format!("{} lists forbidden. A cluster target can affect other namespaces. Use global evidence.", forbidden));
     }
 
     let lists = array(raw, "lists")?;
@@ -88,6 +96,10 @@ pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>
             _ => {}
         }
 
+        if group(version) == SNAP && ((resource == "volumesnapshots" && (kind != SHOT || !*scoped)) ||
+            (resource == "volumesnapshotcontents" && (kind != CONTENT || *scoped))) {
+            return Err(format!("Wrong kind or scope for {}.", id));
+        }
         let items = array(list, "items")?;
         let meta = metadata(list)?;
         let Some(Json::String(token)) = meta.get("continue") else {

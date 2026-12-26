@@ -1,7 +1,7 @@
 use super::*;
 use std::collections::BTreeMap;
 
-pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) -> Checked<Vec<Row>> {
+pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit: &mut Audit) -> Checked<Vec<Row>> {
     let mut uids = BTreeMap::new();
     let mut spaces = BTreeMap::new();
     let mut definitions = BTreeMap::new();
@@ -21,7 +21,7 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
             let kind = spec.get("names").ok_or_else(|| String::from("Missing CRD names."))?;
             definitions.insert((String::from(group), String::from(required(kind, "kind")?)), i);
         }
-        if obj.meta.get("deletionTimestamp").is_some() && (audit.scope.is_empty() || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
+        if obj.meta.get("deletionTimestamp").is_some() && (audit.scope.is_empty() || obj.is("", SPACE) || obj.is("", CLAIM) || obj.is(SNAP, SHOT)) {
             audit.gap(format!("{} already terminating.", obj.label()));
         }
         rows.push((false, Vec::new(), Vec::new()));
@@ -40,6 +40,13 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], audit: &mut Audit) ->
         let index = found.ok_or_else(|| format!("Target {:?} missing.", target))?;
         if !audit.scope.is_empty() && objects[index].space != audit.scope {
             return Err(format!("{} needs a global inventory.", target));
+        }
+        let space = objects[index].space;
+        if !explicit.is_empty() && !space.is_empty() && explicit != space {
+            return Err(format!("Namespace {} disagrees with -n {}.", space, explicit));
+        }
+        if !audit.scope.is_empty() && objects[index].meta.get("deletionTimestamp").is_some() {
+            audit.gap(format!("{} already terminating.", objects[index].label()));
         }
         rows[index].0 = true;
     }

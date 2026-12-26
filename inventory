@@ -13,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 META = "application/json;as=PartialObjectMetadataList;g=meta.k8s.io;v=v1"
 SNAP = "snapshot.storage.k8s.io"
@@ -288,6 +288,8 @@ def current():
     fields = ["{.current-context}", "{.clusters[0].cluster.server}", "{.contexts[0].context.namespace}"]
     command = ["kubectl", "config", "view", "--minify", "-o", "jsonpath=" + '{"\\n"}'.join(fields)]
     context, server, namespace = subprocess.check_output(command, text=True, timeout=15).split("\n")
+    if "@" in urlsplit(server).netloc or "?" in server or "#" in server:
+        raise ValueError("unexpected credentials, query or fragment in server URL")
     if not context.isprintable() or not server.isprintable() or not server.startswith(("https://", "http://")):
         raise ValueError("invalid current context or server")
     return context, server, validate_namespace(namespace or "default")
@@ -357,6 +359,6 @@ if __name__ == "__main__":
     limits.setrlimit(limits.RLIMIT_CORE, (0, 0))
     try:
         sys.exit(main())
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Unknown. {error}", file=sys.stderr)
         sys.exit(3)

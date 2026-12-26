@@ -261,6 +261,20 @@ class Preview(unittest.TestCase):
             manifest.write_text(header + "typo\n")
             self.preview(inventory(), 3, *args)
 
+    def test_namespace(self):
+        self.preview(inventory(), 3, "-n", "wrong", "cm/lab/b")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "x.yaml"
+            path.write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: b\n  namespace: lab\n")
+            self.preview(inventory(), 3, "-n", "wrong", "-f", str(path))
+            self.preview(inventory(), 0, "-n", "lab", "-f", str(path))
+        raw = inventory()
+        raw.update(apiVersion="claimloss/v2", namespace="lab", unavailable=[])
+        for name in (MAP, "namespaces"):
+            item(raw, name)["metadata"]["deletionTimestamp"] = "now"
+            self.preview(raw, 3, "cm/b")
+            del item(raw, name)["metadata"]["deletionTimestamp"]
+
     def test_deep(self):
         raw = inventory()
         entries = page(raw, MAP)

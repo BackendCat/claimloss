@@ -74,8 +74,8 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     } else {
         "default"
     };
-    let roots = prune::targets(targets, &objects, &raw, default)?;
-    let mut rows = graph::resolve(&objects, &roots, &mut audit)?;
+    let roots = prune::targets(targets, &objects, &raw, default, namespace)?;
+    let mut rows = graph::resolve(&objects, &roots, namespace, &mut audit)?;
     let marks = claims::closure(&rows);
     let mut indices = Vec::new();
     for (i, obj) in objects.iter().enumerate() {

@@ -3,7 +3,7 @@ use document::Node;
 
 type Identity = (String, String, String, String);
 
-pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json, namespace: &str) -> Checked<Vec<String>> {
+pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json, namespace: &str, explicit: &str) -> Checked<Vec<String>> {
     let mut before = Vec::new();
     let mut after = Vec::new();
     let prune = args[0] == "--prune";
@@ -39,6 +39,9 @@ pub fn targets(args: &[String], objects: &[Object<'_>], raw: &Json, namespace: &
     }
     let mut targets = Vec::new();
     for id in before {
+        if !explicit.is_empty() && !id.2.is_empty() && id.2 != explicit {
+            return Err(format!("Namespace {} disagrees with -n {}.", id.2, explicit));
+        }
         if after.contains(&id) {
             continue;
         }

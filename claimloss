@@ -2,6 +2,7 @@
 """Collect once, then give the same inventory to the offline engine."""
 
 import argparse
+import http.client
 import json
 import os
 from pathlib import Path
@@ -69,18 +70,19 @@ def main():
     client = runpy.run_path(str(HERE / "inventory"))
     context, server, default = client["current"]()
     namespace = args.namespace or default
-    print(f"Context {context}  Server {server}  Namespace {namespace}", flush=True)
+    print(f"Context {context}  Server {server}  Default namespace {namespace}", flush=True)
     with client["connection"](context, server) as api:
         raw = client["export"](api, request=args, namespace=namespace)
         if args.selector:
             targets = client["select"](api, raw, args.targets[0], args.selector, namespace)
 
+    raw["defaultNamespace"] = default
     # No directory entry to unlink, even on a fatal signal.
     with os.fdopen(os.memfd_create("claimloss"), "w") as stream:
         json.dump(raw, stream, separators=(",", ":"))
         stream.flush()
         fd = stream.fileno()
-        command = [*engine, f"/proc/self/fd/{fd}", namespace, *targets]
+        command = [*engine, f"/proc/self/fd/{fd}", args.namespace or "", *targets]
         code = subprocess.run(command, pass_fds=(fd,)).returncode
     return code if code >= 0 else 3
 
@@ -89,6 +91,6 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     try:
         sys.exit(main())
-    except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Unknown. {error}", file=sys.stderr)
         sys.exit(3)
