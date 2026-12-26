@@ -1,6 +1,7 @@
 """Exercise storage controllers in a fresh copy of the loopback lab."""
 
 from judge import api, ref, BASE, MAP, PVC
+import subprocess
 import time
 
 LAB = "checks"
@@ -80,6 +81,13 @@ def propagation():
     assert find(BASE + "/default/configmaps", "elsewhere")
 
 
+def preview(target, status, text):
+    run = subprocess.run(["kubectl", "claimloss", "-n", LAB, target], timeout=35,
+                         capture_output=True, text=True)
+    assert run.returncode == status and text in run.stdout, run
+    print(target, run.returncode, text)
+
+
 def storage():
     storage = dict(apiVersion="storage.k8s.io/v1", kind="StorageClass",
                    metadata=dict(name="dynamic"), provisioner="kubernetes.io/host-path")
@@ -90,12 +98,14 @@ def storage():
     pv = find("/api/v1/persistentvolumes", name)
     assert pv["spec"]["persistentVolumeReclaimPolicy"] == "Delete"
     print("dynamic bound", name, "Delete")
+    preview("pvc/dynamic", 2, name + " requests disk deletion")
     delete(CLAIMS + "/dynamic")
     absent("/api/v1/persistentvolumes", name)
 
     create(PODS, "Pod", "scratch", dict(POD, volumes=[
         dict(name="tmp", ephemeral=dict(volumeClaimTemplate=dict(spec=SPEC)))]))
     assert owners(wait(CLAIMS, "scratch-tmp")) == ["scratch"]
+    preview("pod/scratch", 1, "Claim checks/scratch-tmp")
     delete(PODS + "/scratch")
     absent(CLAIMS, "scratch-tmp")
     for name, policy in [("retain", "Retain"), ("remove", "Delete"), ("scale", "Retain")]:
@@ -112,6 +122,8 @@ def storage():
         if name == "scale":
             api("PATCH", SETS + "/scale", {"spec": {"replicas": 0}})
         else:
+            preview("statefulset/" + name, int(name == "remove"),
+                    "Nothing is lost" if name == "retain" else "Claim checks/" + claim)
             delete(SETS + "/" + name)
         absent(PODS, name + "-0")
         if name == "retain":
@@ -131,13 +143,14 @@ def definition():
     parent = create("/apis/lab.example/v1/namespaces/checks/notebooks", kind, "journal", None, "lab.example/v1")
     create(CLAIMS, PVC, "journal", SPEC, ownerReferences=[ref(parent)])
     time.sleep(6)
+    preview("crd/notebooks.lab.example", 1, "Claim checks/journal")
     delete(DEFS + "/notebooks.lab.example")
     absent(DEFS, "notebooks.lab.example")
     absent(CLAIMS, "journal")
 
 
 def snapshots():
-    for policy in ("Delete", "Retain"):
+    for policy in ("Retain", "Delete"):
         name = policy.lower()
         shot = create(SHOTS, "VolumeSnapshot", name, dict(source=dict(volumeSnapshotContentName=name)), SNAP[6:])
         spec = dict(volumeSnapshotRef=dict(ref(shot), namespace=LAB), driver="fake.csi.lab",
@@ -145,6 +158,8 @@ def snapshots():
         create(CONTENTS, "VolumeSnapshotContent", name, spec, SNAP[6:])
         api("PATCH", CONTENTS + "/" + name + "/status", dict(status=dict(readyToUse=True)))
         wait(SHOTS, name, lambda x: x.get("status", {}).get("readyToUse"))
+        preview("volumesnapshot/" + name, 1,
+                "snapshot deletion requested" if policy == "Delete" else "content retained")
         delete(SHOTS + "/" + name)
         if policy == "Delete":
             content = wait(CONTENTS, name, lambda x: x is None or x["metadata"].get("deletionTimestamp"))

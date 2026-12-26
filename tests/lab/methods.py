@@ -11,10 +11,13 @@ def check():
     path = Path("audit.log")
     start = path.stat().st_size
     env = dict(os.environ, PATH=str(Path("try-cluster-admin").resolve()) + ":" + os.environ["PATH"])
-    for args, status in [(["ns/demo"], 2), (["-n", "demo", "cm", "-l", "app=none"], 3)]:
+    selector = ["-n", "demo", "cm", "-l"]
+    for args, status in [(["ns/demo"], 2), (selector + ["app=none"], 3), (selector + ["app=sample"], 2)]:
         run = subprocess.run(["./kubectl", "claimloss", *args], env=env,
                              capture_output=True, timeout=35)
         assert run.returncode == status, run
+        if status == 2:
+            assert b"Pod/demo/collector" in run.stdout, run
     time.sleep(1)
     events = [json.loads(line) for line in path.read_bytes()[start:].splitlines()]
     events = [e for e in events if e.get("impersonatedUser", {}).get("username") == "try-cluster-admin"]

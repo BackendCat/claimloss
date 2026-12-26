@@ -1,13 +1,13 @@
 """Create two bound PVCs in the disposable lab, with one or two owners."""
 
-from controllers import BASE, MAP, PVC, SPEC, api, create, ref, wait
+from controllers import BASE, MAP, POD, PVC, SPEC, api, create, ref, wait
 
 
 def demo():
     create(BASE, "Namespace", "demo")
     maps = BASE + "/demo/configmaps"
     claims = BASE + "/demo/persistentvolumeclaims"
-    a = create(maps, MAP, "a")
+    a = create(maps, MAP, "a", labels=dict(app="sample"))
     b = create(maps, MAP, "b")
     for policy, name, owners in [("Delete", "solo", [a]), ("Retain", "shared", [a, b])]:
         storage = "demo-" + policy.lower()
@@ -19,6 +19,8 @@ def demo():
         volume = bound["spec"]["volumeName"]
         assert api("GET", "/api/v1/persistentvolumes/" + volume)["spec"]["persistentVolumeReclaimPolicy"] == policy
         print(name, volume, policy)
+    create(BASE + "/demo/pods", "Pod", "collector", dict(POD, volumes=[
+        dict(name="data", persistentVolumeClaim=dict(claimName="solo"))]))
 
 
 if __name__ == "__main__":
