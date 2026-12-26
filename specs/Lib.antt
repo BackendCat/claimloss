@@ -1,0 +1,41 @@
+from Prim.Native.Nat use ℕ
+from native.List use length, get_or
+from std.Bool use Bool, true, false, ◌&&◌, ◌||◌, cond
+from std.List use List, [], ◌∷◌
+
+abbrev pub Row : Type 0
+Row = Bool × List ℕ × List ℕ
+abbrev pub Marks : Type 0
+Marks = List Bool
+
+abbrev pub any_gone : List ℕ → Marks → Bool
+any_gone [] marks = false
+any_gone (i ∷ rest) marks = get_or marks i false || any_gone rest marks
+
+abbrev pub all_gone : List ℕ → Marks → Bool
+all_gone [] marks = true
+all_gone (i ∷ rest) marks = get_or marks i false && all_gone rest marks
+
+abbrev pub lost : List ℕ → Marks → Bool
+lost [] marks = false
+lost (i ∷ rest) marks = all_gone (i ∷ rest) marks
+
+abbrev pub fires : Row → Marks → Bool
+fires row marks = row.0 || any_gone row.1 marks || lost row.2 marks
+
+abbrev pub step : List Row → Marks → Marks
+step [] marks = []
+step (row ∷ rows) marks = fires row marks ∷ step rows marks
+
+abbrev pub run : List Row → List Row → Marks → Marks
+run rows [] marks = marks
+run rows (_ ∷ rest) marks = run rows rest (step rows marks)
+
+abbrev pub closure : List Row → Marks
+closure rows = run rows rows (step rows [])
+
+abbrev pub Evidence : Type 0
+Evidence = Bool × Bool × Bool
+abbrev pub complete : List Evidence → Bool
+complete [] = true
+complete (e ∷ rest) = e.0 && e.1 && e.2 && complete rest

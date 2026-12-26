@@ -1,0 +1,14 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
+from native.List use get_or-eq_default, get_elem?-eq-get_or, lengths
+from std.List use List, [], ◌∷◌, append_assoc, append-nil
+from std.Path use ◌≡◌, refl
+from Rattle.claims.specs use Row, Marks, step, run
+
+pub stable : (rows fuel : List Row) (marks : Marks) → step rows marks ≡ marks → run rows fuel marks ≡ marks
+stable rows [] marks eq = refl
+stable rows (_ ∷ rest) marks eq = rw eq (stable rows rest marks eq)
+
+pub ruleset default_tactic = (auto, with_elements, with_lists, lengths, append_assoc, append-nil, get_or-eq_default, get_elem?-eq-get_or, stable)

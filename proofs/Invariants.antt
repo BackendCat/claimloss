@@ -1,0 +1,31 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ◌≡◌, ◌++◌
+from Rattle.claims.crate.given use step-given, closure-given, any_gone-given, lost-given, complete-given
+use Rattle.claims.specs as s
+
+abbrev pub step {𝓁} : step-given {𝓁, _}
+step = record {
+  loop-row = λ now. now.next ++ s.step now.row-iterator now.marks.now ≡ s.step now.rows.now now.marks.now;
+}
+
+abbrev pub closure {𝓁} : closure-given {𝓁, _}
+closure = record {
+  loop-_row = λ now. s.run now.rows.now now._row-iterator now.marks ≡ s.closure now.rows.now;
+}
+
+abbrev pub any_gone {𝓁} : any_gone-given {𝓁, _}
+any_gone = record {
+  loop-parent = λ now. s.any_gone now.parent-iterator now.marks.now ≡ s.any_gone now.enclosing.now now.marks.now;
+}
+
+abbrev pub lost {𝓁} : lost-given {𝓁, _}
+lost = record {
+  loop-owner = λ now. s.all_gone now.owner-iterator now.marks.now ≡ s.lost now.owners.now now.marks.now;
+}
+
+abbrev pub complete {𝓁} : complete-given {𝓁, _}
+complete = record {
+  loop-listed = λ now. s.complete now.listed-iterator ≡ s.complete now.checks.now;
+}

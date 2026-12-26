@@ -1,0 +1,79 @@
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from native.List use get_or };
+
+/// Direct request, enclosing namespaces or definitions, and owners.
+pub type Row = (bool, Vec<usize>, Vec<usize>);
+
+/// List succeeded, identities resolved, and pagination finished.
+pub type Evidence = (bool, bool, bool);
+
+pub fn complete(checks: &[Evidence]) -> bool
+    ensures { result ≡ specs.complete checks.now }
+{
+    for &(listed, resolved, finished) in checks {
+        if !listed || !resolved || !finished {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn closure(rows: &[Row]) -> Vec<bool>
+    ensures { result ≡ specs.closure rows.now }
+{
+    let mut marks = step(rows, &[]);
+    for _row in rows {
+        let next = step(rows, &marks);
+        if next.as_slice() == marks.as_slice() {
+            return marks;
+        }
+        marks = next;
+    }
+    marks
+}
+
+fn step(rows: &[Row], marks: &[bool]) -> Vec<bool>
+    ensures { result ≡ specs.step rows.now marks.now }
+{
+    let mut next = Vec::new();
+    for row in rows {
+        next.push(row.0 || any_gone(&row.1, marks) || lost(&row.2, marks));
+    }
+    next
+}
+
+fn any_gone(enclosing: &[usize], marks: &[bool]) -> bool
+    ensures { result ≡ specs.any_gone enclosing.now marks.now }
+{
+    for &parent in enclosing {
+        if marked(marks, parent) {
+            return true;
+        }
+    }
+    false
+}
+
+fn lost(owners: &[usize], marks: &[bool]) -> bool
+    ensures { result ≡ specs.lost owners.now marks.now }
+{
+    if owners.is_empty() {
+        return false;
+    }
+    for &owner in owners {
+        if !marked(marks, owner) {
+            return false;
+        }
+    }
+    true
+}
+
+fn marked(marks: &[bool], index: usize) -> bool
+    ensures { result ≡ get_or marks.now index false }
+{
+    if index < marks.len() {
+        return marks[index];
+    }
+    false
+}
