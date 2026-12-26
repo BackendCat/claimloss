@@ -26,6 +26,8 @@ claimloss --inventory cluster.json -n shop --prune rendered/before rendered/afte
 
 This fills in missing namespaces in both folders for namespaced kinds only. Without `-n`, a missing namespace gives exit 3 even if the inventory has a default. An explicit namespace in `before` must agree with `-n`. An object in another namespace in `after` is a different object. For several namespaces, render each one explicitly and omit `-n`.
 
+To see what `helm uninstall web -n shop` could lose, run `helm get manifest web -n shop | claimloss -n shop -f -`. It also counts claims marked `helm.sh/resource-policy: keep`, which Helm leaves in place.
+
 Of 13 well-known charts, 9 could be read after that and 4 not. What it can't read gives exit 3, never 0. The same reader serves `-f` together with `--inventory`. Without `--inventory`, kubectl reads the files of `-f`, and this limit is gone.
 
 A symbolic link, another kind of file, an object twice, an empty `before` or a removed object that the cluster doesn't have gives 3 too.
