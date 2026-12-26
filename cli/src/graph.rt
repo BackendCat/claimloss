@@ -28,15 +28,20 @@ pub fn resolve(objects: &[Object<'_>], targets: &[String], explicit: &str, audit
     }
 
     for target in targets {
-        let mut found = None;
-        for (i, obj) in objects.iter().enumerate() {
-            if matches_target(target, obj) {
-                if found.is_some() {
-                    return Err(format!("Ambiguous target {:?}. Use uid/UID.", target));
+        let found = if let Some(uid) = target.strip_prefix("uid/") {
+            uids.get(&String::from(uid)).copied()
+        } else {
+            let mut found = None;
+            for (i, obj) in objects.iter().enumerate() {
+                if matches_target(target, obj) {
+                    if found.is_some() {
+                        return Err(format!("Ambiguous target {:?}. Use uid/UID.", target));
+                    }
+                    found = Some(i);
                 }
-                found = Some(i);
             }
-        }
+            found
+        };
         let index = found.ok_or_else(|| format!("Target {:?} missing. A saved inventory needs the whole kind, such as statefulset/x.", target))?;
         if !audit.scope.is_empty() && objects[index].space != audit.scope {
             return Err(format!("{} needs a global inventory.", target));

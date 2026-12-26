@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeMap;
 
 const DELETE: &str = "Delete";
 const RETAIN: &str = "Retain";
@@ -49,21 +50,53 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
         }
     }
+    let mut by_name = BTreeMap::new();
+    let mut by_disk = BTreeMap::new();
+    for (n, loss) in losses.iter().enumerate() {
+        let claim = &objects[loss.index];
+        by_name.entry((claim.space, claim.name)).or_insert(Vec::new()).push(n);
+        if let Some(v) = loss.volume {
+            if let Some(key) = index::disk(&objects[v]) {
+                by_disk.entry(key).or_insert(Vec::new()).push(n);
+            }
+        }
+    }
     for (i, obj) in objects.iter().enumerate() {
         if obj.is(SNAP, SHOT) {
-            let mut links = String::new();
-            for loss in &losses {
-                let claim = &objects[loss.index];
-                let link = snapshot_link(objects, obj, claim, loss.volume);
-                if !link.is_empty() {
-                    links.push_str(&format!(" {}/{} ({}).", claim.space, claim.name, link));
+            // A snapshot can name one claim and refer to another disk. Check
+            // both, in the same order as the loss list, without double counting.
+            let mut candidates = Vec::new();
+            let name = nested(obj, "source", "persistentVolumeClaimName");
+            if let Some(ids) = by_name.get(&(obj.space, name)) {
+                candidates.extend_from_slice(ids);
+            }
+            let content_name = obj.field("status", "boundVolumeSnapshotContentName");
+            let contents = links.contents.get(&content_name).map_or(&[][..], |v| v.as_slice());
+            for &j in contents {
+                let content = &objects[j];
+                let key = (content.field("spec", "driver"), nested(content, "source", "volumeHandle"));
+                if let Some(ids) = by_disk.get(&key) {
+                    candidates.extend_from_slice(ids);
                 }
             }
-            if marks[i] || !links.is_empty() {
+            candidates.sort_unstable();
+            candidates.dedup();
+            let mut descriptions = String::new();
+            for n in candidates {
+                let loss = &losses[n];
+                let claim = &objects[loss.index];
+                let link = snapshot_link(objects, obj, claim, loss.volume, contents);
+                if !link.is_empty() {
+                    descriptions.push_str(&format!(" {}/{} ({}).", claim.space, claim.name, link));
+                }
+            }
+            if marks[i] || !descriptions.is_empty() {
                 let fate = if marks[i] { "goes" } else { "stays under this rule" };
-                println!("Snapshot {}/{} {}.{} {}", obj.space, obj.name, fate, links, snapshot(objects, marks, i, audit));
-                for (j, other) in objects.iter().enumerate() {
-                    if other.is("", CLAIM) && derived(other, obj) {
+                println!("Snapshot {}/{} {}.{} {}", obj.space, obj.name, fate, descriptions, snapshot(objects, marks, i, contents, audit));
+                if let Some(copies) = links.copies.get(&(obj.space, obj.name)) {
+                    for &j in copies {
+                        let other = &objects[j];
+                        if !derived(other, obj) { continue; }
                         describe_copy("Restore", other, marks[j]);
                     }
                 }
@@ -295,11 +328,12 @@ fn reason(objects: &[Object<'_>], rows: &[Row], marks: &[bool], index: usize) ->
     message
 }
 
-fn snapshot(objects: &[Object<'_>], marks: &[bool], index: usize, audit: &mut Audit) -> String {
+fn snapshot(objects: &[Object<'_>], marks: &[bool], index: usize, contents: &[usize], audit: &mut Audit) -> String {
     let shot = &objects[index];
-    let name = shot.field("status", "boundVolumeSnapshotContentName");
-    for (i, content) in objects.iter().enumerate() {
-        if !content.is(SNAP, CONTENT) || content.name != name || marks[i] {
+    for &i in contents {
+        let content = &objects[i];
+        let name = content.name;
+        if marks[i] {
             continue;
         }
         let Some(reference) = content.raw.get("spec").and_then(|spec| spec.get("volumeSnapshotRef")) else {
@@ -329,17 +363,15 @@ pub fn nested<'a>(obj: &Object<'a>, field: &str, key: &str) -> &'a str {
     obj.raw.get("spec").and_then(|s| s.get(field)).map_or("", |child| text(child, key))
 }
 
-fn snapshot_link(objects: &[Object<'_>], shot: &Object<'_>, claim: &Object<'_>, volume: Option<usize>) -> &'static str {
+fn snapshot_link(objects: &[Object<'_>], shot: &Object<'_>, claim: &Object<'_>, volume: Option<usize>, contents: &[usize]) -> &'static str {
     let named = shot.space == claim.space && nested(shot, "source", "persistentVolumeClaimName") == claim.name;
     if let Some(index) = volume {
         let pv = &objects[index];
         let driver = nested(pv, "csi", "driver");
         let handle = nested(pv, "csi", "volumeHandle");
         if !driver.is_empty() && !handle.is_empty() && binding(pv, claim) {
-            for content in objects {
-                if !content.is(SNAP, CONTENT) || content.name != shot.field("status", "boundVolumeSnapshotContentName") {
-                    continue;
-                }
+            for &i in contents {
+                let content = &objects[i];
                 let source = nested(content, "source", "volumeHandle");
                 if source.is_empty() || nested(content, "volumeSnapshotRef", "uid") != shot.uid {
                     continue;
