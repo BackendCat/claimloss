@@ -81,7 +81,7 @@ To ask without access, save the cluster with `KUBECONFIG=FILE inventory > cluste
 
 These can still take data after a 0:
 
-- A container's own files outside its volumes. They go with every Pod.
+- A container's own files outside its volumes, and inline CSI volumes. They go with every Pod.
 - Changes after the answer. Ask right before you delete.
 - Data that an operator, a finalizer or a Helm hook deletes outside the cluster, such as a cloud database.
 - Secrets. An encryption key can go while the encrypted disk stays.
@@ -89,7 +89,7 @@ These can still take data after a 0:
 
 It can also say too much: it names a claim that Helm keeps by `helm.sh/resource-policy: keep`, and `Delete` on a volume without a provisioner may delete nothing. It assumes background deletion, the default of kubectl. OpenShift is not tested.
 
-It keeps the lists of the cluster in memory. With 5,000 objects an answer took one to two seconds.
+It keeps the lists of the cluster in memory. With 5,000 objects an answer took 0.3 seconds on a quiet test server and 1.7 on a busy one.
 
 ## What is proved
 

@@ -2,7 +2,7 @@
 
 ## The rule
 
-A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). All targets go together. Then these go too, until nothing changes: objects in a namespace that goes, instances of a custom resource definition that goes, and objects whose owners all go. This is background deletion on a graph that stands still.
+A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). All targets go together. Then these go too, until nothing changes: objects in a namespace that goes, instances of a custom resource definition that goes, and objects whose owners all go. This is background deletion on a graph that stands still. Files in `hostPath` volumes stay on their node and are not mentioned.
 
 | Promise | Held by | Where |
 |---|---|---|
