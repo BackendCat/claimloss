@@ -402,6 +402,7 @@ class Preview(unittest.TestCase):
         self.assertEqual(self.preview(raw, 2, "ns/lab"), out)
         self.assertIn("kubectl --context=aws:eks/prod patch pv solo --type=json", out)
         self.assertIn("/spec/claimRef/uid", out)
+        self.assertIn("checks the PV UID and its recorded claim UID", out)
         self.assertIn("volumeName", out)
         self.assertEqual(out.count("Snapshot lab/copy"), 1)
         self.assertLess(out.index("Claim lab/shared"), out.index("Snapshot lab/copy"))

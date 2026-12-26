@@ -20,7 +20,7 @@ Inventory of 2026-12-01T09:30:00Z. Context example  Server https://192.0.2.1:644
 LOSS. Claims that go: 1. Disks set to Delete: 1. Disks unknown: 0. Snapshots that go: 0.
 Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. The disk goes too: PV metrics-data has reclaim policy Delete.
   Referenced by Pod/monitoring/collector.
-  To keep the disk, run this first. It fails if the PV or its claim changed.
+  This patch checks the PV UID and its recorded claim UID.
   kubectl --context=example patch pv metrics-data --type=json -p='[...
 ```
 

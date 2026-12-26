@@ -18,7 +18,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
 | Pods that go name their `emptyDir` volumes. If nothing else goes, the exit is 4 | tests | test_scratch, test_pods, test_memory_empty_dir |
 | A custom resource that goes while a claim beside it stays gives 3 | tests | test_operator |
-| The patch checks the UIDs of volume and claim. After a new binding it fails | tests | test_advice, [recover](../tests/lab/recover.py) |
+| The patch checks the PV UID and its recorded claim UID. Policies can change | tests | test_advice, [recover](../tests/lab/recover.py) |
 | A role that can't list claims, Pods, snapshots or an owner that matters gets 3 | tests | test_scoped, test_scoped_storage_lists, [access](../tests/lab/access.py) |
 | A cut or changed inventory gives 3, and the whole one works afterwards | tests | [history](../tests/history.py), [damage](../tests/lab/damage.py) |
 | A terminating claim or volume gets a note on what holds it and what the policy does next | tests, and one trial on Kubernetes 1.35 | test_terminating_claim, test_terminating_volume, [what we saw](terminating.md) |

@@ -259,7 +259,7 @@ fn retain(volume: &Object<'_>, claim: &Object<'_>, context: &str, audit: &mut Au
             return;
         }
     }
-    line(format!("  To keep the disk, run this first. It fails if the PV or its claim changed."));
+    line(format!("  This patch checks the PV UID and its recorded claim UID."));
     let cluster = if context.is_empty() { String::new() } else { format!(" --context={}", context) };
     line(format!("  kubectl{} patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", cluster, volume.name, volume.uid, claim.uid));
 }
