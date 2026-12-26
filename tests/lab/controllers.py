@@ -158,7 +158,4 @@ def snapshots():
 if __name__ == "__main__":
     create(BASE, "Namespace", LAB)
     for check in (propagation, storage, definition, snapshots):
-        try:
-            check()
-        except Exception as problem:
-            print("FAILED", check.__name__, problem)
+        check()
