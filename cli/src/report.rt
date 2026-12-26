@@ -15,10 +15,11 @@ struct Loss {
 }
 
 pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usize], context: &str, audit: &mut Audit) -> u8 {
+    let links = index::build(objects);
     let mut losses = Vec::new();
     let mut code = 0;
     for &index in removed {
-        let loss = assess(objects, index, marks, audit);
+        let loss = assess(objects, index, marks, audit, &links);
         code = code.max(loss.severity);
         losses.push(loss);
     }
@@ -32,7 +33,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             let why = reason(objects, rows, marks, loss.index);
             let size = capacity(obj, loss.volume.map(|i| &objects[i]));
             println!("Claim {}/{} ({}) goes {}. {}", obj.space, obj.name, size, why, loss.disk);
-            consumers(obj, objects);
+            consumers(obj, objects, &links);
             if let Some(i) = loss.volume {
                 if loss.severity == 2 {
                     retain(&objects[i], obj, context, audit);
@@ -41,7 +42,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
         }
     }
     for loss in &losses {
-        related(objects, marks, &objects[loss.index], loss.volume);
+        related(objects, marks, &objects[loss.index], loss.volume, &links);
         if let Some(i) = loss.volume {
             if !marks[i] && binding(&objects[i], &objects[loss.index]) {
                 protection(&objects[i]);
@@ -192,15 +193,11 @@ fn capacity(claim: &Object<'_>, pv: Option<&Object<'_>>) -> String {
     String::from("size unknown")
 }
 
-fn consumers(claim: &Object<'_>, objects: &[Object<'_>]) {
+fn consumers(claim: &Object<'_>, objects: &[Object<'_>], links: &index::Index<'_>) {
     let mut names = Vec::new();
-    for pod in objects {
-        if !pod.is("", "Pod") || pod.space != claim.space {
-            continue;
-        }
-        let Some(Json::Array(refs)) = pod.raw.get("spec").and_then(|s| s.get("claims")) else { continue; };
-        if refs.iter().any(|r| matches!(r, Json::String(name) if name == claim.name)) {
-            names.push(pod.label());
+    if let Some(pods) = links.pods.get(&(claim.space, claim.name)) {
+        for &i in pods {
+            names.push(objects[i].label());
         }
     }
     if names.is_empty() {
@@ -229,10 +226,10 @@ fn standard(hold: &Json) -> bool {
         | "snapshot.storage.kubernetes.io/volumesnapshot-as-source-protection")
 }
 
-fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audit) -> Loss {
+fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audit, links: &index::Index<'_>) -> Loss {
     let obj = &objects[index];
     let name = obj.field("spec", "volumeName");
-    let volume = objects.iter().position(|pv| pv.is("", VOLUME) && pv.name == name);
+    let volume = links.volumes.get(&name).copied();
     let mut severity = 1;
     let mut unknown = false;
     let disk = match volume {
@@ -328,7 +325,7 @@ fn snapshot(objects: &[Object<'_>], marks: &[bool], index: usize, audit: &mut Au
     String::from("Snapshot fate unknown.")
 }
 
-fn nested<'a>(obj: &Object<'a>, field: &str, key: &str) -> &'a str {
+pub fn nested<'a>(obj: &Object<'a>, field: &str, key: &str) -> &'a str {
     obj.raw.get("spec").and_then(|s| s.get(field)).map_or("", |child| text(child, key))
 }
 
@@ -376,31 +373,39 @@ fn describe_copy(kind: &str, obj: &Object<'_>, removed: bool) {
     println!("  {} by source name {}/{} {}. Verify identity and contents.", kind, obj.space, obj.name, fate);
 }
 
-fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>) {
-    for (i, obj) in objects.iter().enumerate() {
+fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>, links: &index::Index<'_>) {
+    // Merge clone and disk candidates before printing to preserve their order.
+    let mut candidates = Vec::new();
+    if let Some(copies) = links.copies.get(&(claim.space, claim.name)) {
+        candidates.extend_from_slice(copies);
+    }
+    if let Some(v) = volume {
+        let pv = &objects[v];
+        if binding(pv, claim) {
+            if let Some(key) = index::disk(pv) {
+                if let Some(disks) = links.disks.get(&key) {
+                    candidates.extend_from_slice(disks);
+                }
+            }
+        }
+    }
+    candidates.sort_unstable();
+    for i in candidates {
+        let obj = &objects[i];
         if obj.is("", CLAIM) && obj.uid != claim.uid && derived(obj, claim) {
             describe_copy("Clone", obj, marks[i]);
         }
-        if let Some(v) = volume {
-            let pv = &objects[v];
-            if !binding(pv, claim) || !obj.is("", VOLUME) || i == v || !same_disk(pv, obj) {
-                continue;
-            }
-            for (j, other) in objects.iter().enumerate() {
-                if other.is("", CLAIM) && binding(obj, other) {
+        if obj.is("", VOLUME) && Some(i) != volume {
+            let Some(claims) = links.claims.get(&obj.name) else { continue; };
+            for &j in claims {
+                let other = &objects[j];
+                if binding(obj, other) {
                     let fate = if marks[j] { "also goes" } else { "can still lose the disk" };
                     println!("  Same CSI disk via {}/{} on {}. It {}. Retain cannot prevent a second PV deleting it.", other.space, other.name, obj.name, fate);
                 }
             }
         }
     }
-}
-
-fn same_disk(a: &Object<'_>, b: &Object<'_>) -> bool {
-    let driver = nested(a, "csi", "driver");
-    let handle = nested(a, "csi", "volumeHandle");
-    !driver.is_empty() && !handle.is_empty() &&
-        driver == nested(b, "csi", "driver") && handle == nested(b, "csi", "volumeHandle")
 }
 
 fn retention(set: &Object<'_>, objects: &[Object<'_>], audit: &mut Audit) {

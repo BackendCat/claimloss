@@ -216,6 +216,8 @@ class Preview(unittest.TestCase):
         self.assertTrue(out.startswith("LOSS. Claims that go: 2. Disks set to Delete: 1. Disks unknown: 0. Snapshots that go: 1."))
         self.assertIn("Claim lab/solo (4Gi)", out)
         self.assertIn("Pod/lab/writer", out)
+        item(raw, "pods")["spec"]["claims"].append("solo")
+        self.assertEqual(self.preview(raw, 2, "ns/lab"), out)
         self.assertIn("kubectl --context=aws:eks/prod patch pv solo --type=json", out)
         self.assertIn("/spec/claimRef/uid", out)
         self.assertIn("volumeName", out)

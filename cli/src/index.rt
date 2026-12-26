@@ -1,0 +1,58 @@
+use super::*;
+use std::collections::BTreeMap;
+
+type Pair<'a> = (&'a str, &'a str);
+
+// Values are positions in the inventory. Keep every possible match in input
+// order. The report still checks identities and both ends of each binding.
+#[derive(Default)]
+pub struct Index<'a> {
+    pub volumes: BTreeMap<&'a str, usize>,
+    pub contents: BTreeMap<&'a str, Vec<usize>>,
+    pub claims: BTreeMap<&'a str, Vec<usize>>,
+    pub pods: BTreeMap<Pair<'a>, Vec<usize>>,
+    pub copies: BTreeMap<Pair<'a>, Vec<usize>>,
+    pub disks: BTreeMap<Pair<'a>, Vec<usize>>,
+}
+
+pub fn disk<'a>(obj: &Object<'a>) -> Option<Pair<'a>> {
+    let driver = nested(obj, "csi", "driver");
+    let handle = nested(obj, "csi", "volumeHandle");
+    if driver.is_empty() || handle.is_empty() { None } else { Some((driver, handle)) }
+}
+
+pub fn build<'a>(objects: &[Object<'a>]) -> Index<'a> {
+    let mut index = Index::default();
+    for (i, obj) in objects.iter().enumerate() {
+        if obj.is("", VOLUME) {
+            index.volumes.entry(obj.name).or_insert(i);
+            if let Some(key) = disk(obj) {
+                index.disks.entry(key).or_default().push(i);
+            }
+        } else if obj.is(SNAP, CONTENT) {
+            index.contents.entry(obj.name).or_default().push(i);
+        } else if obj.is("", CLAIM) {
+            index.claims.entry(obj.field("spec", "volumeName")).or_default().push(i);
+            for field in ["dataSourceRef", "dataSource"] {
+                let name = nested(obj, field, "name");
+                if !name.is_empty() {
+                    let namespace = nested(obj, field, "namespace");
+                    let space = if namespace.is_empty() { obj.space } else { namespace };
+                    index.copies.entry((space, name)).or_default().push(i);
+                    break;
+                }
+            }
+        } else if obj.is("", "Pod") {
+            let Some(Json::Array(refs)) = obj.raw.get("spec").and_then(|s| s.get("claims")) else { continue; };
+            for item in refs {
+                if let Json::String(name) = item {
+                    let pods = index.pods.entry((obj.space, name.as_str())).or_default();
+                    if pods.last() != Some(&i) {
+                        pods.push(i);
+                    }
+                }
+            }
+        }
+    }
+    index
+}

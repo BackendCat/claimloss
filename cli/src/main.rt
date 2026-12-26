@@ -2,9 +2,11 @@
 #![dialect(Rust)]
 
 mod graph;
+mod index;
 mod input;
 mod report;
 mod prune;
+use report::nested;
 
 use claims::{Evidence, Row};
 use coilson::Json;
