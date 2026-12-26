@@ -1,6 +1,6 @@
 # When a delete hangs
 
-A claim or volume in `Terminating` still has its disk. Something holds it, and when that ends, the disk can go within seconds. So look before you remove a finalizer or a last Pod.
+`Terminating` describes the object. Check that the disk still exists before removing a finalizer or the last Pod. A patch cannot undo deletion in progress.
 
 ```sh
 kubectl claimloss -n shop pvc/uploads
@@ -10,7 +10,7 @@ kubectl claimloss namespace shop
 
 ## To keep the disk
 
-If the policy is `Delete`, the answer about the claim prints a `kubectl patch` that sets the volume to `Retain`. It still helps as long as the claim is there. On Kubernetes 1.35 with the local-path provisioner of kind we deleted first and patched then:
+If the policy is `Delete`, the answer about the claim prints a `kubectl patch` that sets the volume to `Retain`. On Kubernetes 1.35 with the local-path provisioner of kind we deleted first and patched then:
 
 | Deleted, but held | Then | Without the patch | With the patch |
 |---|---|---|---|
