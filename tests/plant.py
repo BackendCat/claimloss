@@ -29,6 +29,8 @@ FAULTS = [
     ("cli/src/report.rt", 'let claim = shown(reference, "name");', 'let claim = shown(reference, "uid");'),
     ("cli/src/report.rt", "protection(&objects[i]);", "protection(&objects[loss.index]);"),
     ("cli/src/report.rt", "status.conditions", "status.phase"),
+    ("claimloss", "signal.signal(signal.SIGINT, signal.SIG_DFL)", "signal.signal(signal.SIGINT, lambda *_: sys.exit(130))"),
+    ("cli/src/report.rt", 'RETAIN => "When the claim goes, this PV', 'DELETE => "When the claim goes, this PV'),
 ]
 
 if __name__ == "__main__":

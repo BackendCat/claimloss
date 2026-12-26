@@ -5,6 +5,7 @@
 - If a claim, volume or namespace is already terminating, notes on standard error say what holds it and what goes when that ends. This works with saved inventories too. Standard output, exit codes and the inventory format stay the same.
 - Large clusters: 5,000 claims take 0.3 seconds instead of 11.
 - If the answer cannot be written, for example to a full disk, the exit status is 3. It was a crash before.
+- Ctrl-C prints no traceback. As before, it also ends a script around the command.
 - The Krew manifest is signed too.
 
 ## 0.1.0
