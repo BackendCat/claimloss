@@ -15,6 +15,6 @@ spec:
         matchLabels:
           os: linux
           arch: amd64
-      uri: https://github.com/BackendCat/claimloss/releases/download/v@VERSION@/@NAME@.tar.gz
+      uri: https://github.com/BackendCat/claimloss/releases/download/v@VERSION@/@NAME@-krew.tar.gz
       sha256: "@SHA256@"
       bin: @NAME@/claimloss

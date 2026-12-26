@@ -19,11 +19,19 @@ install -m755 claimloss inventory "$stage/$name/"
 ln -s claimloss "$stage/$name/kubectl-claimloss"
 install -m644 LICENSE SOURCES.md README.md examples/monitoring.json "$stage/$name/"
 tools/licenses.sh > "$stage/$name/LICENSES-OF-OTHERS.txt"
-tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
-  -C "$stage" -c "$name" | gzip -n9 > "$stage/$name.tar.gz"
-(cd "$stage" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
-read -r hash _ < "$stage/$name.tar.gz.sha256"
+# Krew creates the link at install time and refuses tar symlinks.
+committed=$(git log -1 --format=%ct)
+package() {
+  local file=$1
+  shift
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$committed" \
+    "$@" -C "$stage" -c "$name" | gzip -n9 > "$stage/$file"
+  (cd "$stage" && sha256sum "$file" > "$file.sha256")
+  mv "$stage/$file" "$stage/$file.sha256" "$out/"
+}
+package "$name.tar.gz"
+package "$name-krew.tar.gz" --exclude="$name/kubectl-claimloss"
+read -r hash _ < "$out/$name-krew.tar.gz.sha256"
 sed -e "s/@VERSION@/$version/g" -e "s/@NAME@/$name/g" -e "s/@SHA256@/$hash/g" \
-  krew/claimloss.yaml.in > "$stage/claimloss.yaml"
-mv "$stage/$name.tar.gz" "$stage/$name.tar.gz.sha256" "$stage/claimloss.yaml" "$out/"
-(cd "$out" && sha256sum -c "$name.tar.gz.sha256")
+  krew/claimloss.yaml.in > "$out/claimloss.yaml"
+(cd "$out" && sha256sum -c "$name.tar.gz.sha256" "$name-krew.tar.gz.sha256")
