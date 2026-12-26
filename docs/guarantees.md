@@ -22,7 +22,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | A role that can't list claims, Pods, snapshots or an owner that matters gets 3 | tests | test_scoped, test_scoped_storage_lists, [access](../tests/lab/access.py) |
 | A cut or changed inventory gives 3, and the whole one works afterwards | tests | [history](../tests/history.py), [damage](../tests/lab/damage.py) |
 | A terminating claim or volume gets a note on what holds it and what the policy does next | tests, and one trial on Kubernetes 1.35 | test_terminating_claim, test_terminating_volume, [what we saw](terminating.md) |
-| Ctrl-C during a preview also ends the script around it, so a delete on the next line does not run | tests | test_interrupt_ends_the_script |
+| Shell traps can continue after Ctrl-C. Chain deletion with `&&` | tests | test_interrupt_ends_the_script |
 | Stopping the program leaves no file of the cluster behind | tests | [interrupt](../tests/lab/interrupt.py) |
 
 No proof covers the way from the cluster to the rule or from the rule to the screen. A wrong join of UIDs there would mislead, and only tests look for it.
