@@ -23,7 +23,7 @@ In the second case the volume object is gone either way. A new one for the same 
 
 - **`kubernetes.io/pvc-protection`** holds a claim while a Pod names it and has a node. A `Completed` Pod counts too, and one that still waits for a node does not. In our trial the disk of a finished Job was gone 6 seconds after its Pod was deleted. If the node itself is deleted, Kubernetes removes its Pods after about 40 seconds, and then the claim goes.
 - **`kubernetes.io/pv-protection`** holds a volume while a claim is bound to it. The note names the recorded claim and says what the policy will do.
-- **Another finalizer** belongs to a storage driver or to the snapshot controller. Look at the events and the log of that controller first. If you remove it by hand, a disk can stay behind that nobody knows of, or a snapshot can break.
+- **Other finalizers** can belong to any controller. Identify it and check its logs. Removing a finalizer can strand a disk or break a snapshot.
 - **A namespace**: `kubectl get namespace shop -o yaml` shows under `status.conditions` what is left. Often an API does not answer, or an object has a finalizer of its own.
 
 A finalizer is normal for some seconds. The notes do not say that a controller is stuck. With `--inventory` they describe the time when the file was made. The exit status and standard output are the same as without them.
