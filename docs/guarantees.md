@@ -12,6 +12,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | Exit 0 needs each expected list, with a revision, no open page, the right count and no empty UID | proof | `discovery_size`, `every_kind`, `each_uid` |
 | An object that stays even if all hidden owners go also stays in the full graph. The proof takes the match between the two graphs for granted | proof | [scoped_clear](../proofs/Scope.antt) |
 | Good inventories get both kinds of answer. A wrong name or a cut list never gives 0 | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py) |
+| With `--max-age`, only a valid UTC collection start within the requested interval can give 0 | tests | [test_age_boundary, test_age_requires_export_time, test_age_and_losses](../tests/check.py) |
 | The live command names context and server, asks kubectl for the targets, and hands on the exit status | tests | [live](../tests/live.py) |
 | It only reads: HTTP GET, seen in the audit log of the server | tests | test_get_only, [methods](../tests/lab/methods.py) |
 | Pods that go name their `emptyDir` volumes. If nothing else goes, the exit is 4 | tests | test_scratch, test_pods |
@@ -24,6 +25,48 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | Stopping the program leaves no file of the cluster behind | tests | [interrupt](../tests/lab/interrupt.py) |
 
 No proof covers the way from the cluster to the rule or from the rule to the screen. A wrong join of UIDs there would mislead, and only tests look for it.
+
+## Saved inventories
+
+A disk added after export can go with a namespace that was empty in the file.
+For example, to stop if collection began more than five minutes ago, run
+
+```sh
+./claimloss --inventory cluster.json --max-age 300 namespace monitoring
+```
+
+For an older file the answer includes this warning on standard error and the exit is 3.
+
+```text
+Unknown. Inventory too old. Export again to a new file.
+```
+
+Stop even if you see no losses. Choose a new filename in a private directory.
+Replace FILE with the intended kubeconfig path. This leaves cluster.json alone
+and refuses to overwrite an existing regular file.
+
+```sh
+(umask 077 && set -o noclobber && KUBECONFIG=FILE ./inventory > cluster-new.json) &&
+  ./claimloss --inventory cluster-new.json --max-age 300 namespace monitoring
+```
+
+The exporter sets `taken` before collecting the lists. The launcher reads its UTC
+clock once before opening the inventory, dropping fractions of a second.
+The core requires `now - SECONDS <= taken <= now` with both ends included.
+Zero requires the same second. Use the exporter's exact UTC form
+`YYYY-MM-DDTHH:MM:SSZ` with a real calendar date and seconds 00 to 59.
+Missing, invalid, future or stale times give 3. Known losses still appear,
+even when they would otherwise give 1, 2 or 4. Duplicate JSON fields prevent
+a preview altogether and give 3.
+
+Use one limit of 1 to 20 ASCII digits from 0 through 18446744073709551615.
+An invalid or repeated limit or a limit without `--inventory` gives 64.
+The same check applies to `--prune` and `-f`. Omit it for historical replay.
+
+Check the file's origin, cluster identity, context, server and both clocks.
+The date can be wrong or edited. Collection time counts against the limit.
+Objects can change during collection, during the preview and before deletion.
+A recent date cannot establish that the lists are complete or still match the cluster.
 
 ## When it says 3
 
@@ -38,7 +81,7 @@ No proof covers the way from the cluster to the rule or from the rule to the scr
 
 - The Rattle compiler, the AnTT checker and the operating system. Only a build that checks the proofs carries them.
 - kubectl, its configuration and the API server. A kind that discovery leaves out can hide a loss.
-- A fresh inventory. The first line of an answer from a file shows when it was taken and from which server. The file holds names, UIDs and storage handles, so keep it private.
+- A fresh inventory. For an export with time and server, the first line shows both. The file holds names, UIDs and storage handles, so keep it private.
 - Enough memory for the lists.
 
 ## What we don't promise

@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- `--inventory FILE --max-age SECONDS` gives exit 3 if collection began too
+  long ago or the UTC start time is missing, invalid or in the future.
+  Known losses remain visible. Omit the limit for historical replay.
+
 ## 0.2.2 - 2026-12-26
 
 - Check each JSON field name once for repeats. An object with 100,000 names

@@ -59,12 +59,17 @@ struct Audit {
 fn main() -> u8 {
     let Ok(args) = env::try_args() else { return 64; };
     let args: Vec<String> = args.skip(1).collect();
+    let (window, args) = if args.len() >= 3 && args[0] == "--taken-between" {
+        (Some((args[1].as_str(), args[2].as_str())), &args[3..])
+    } else {
+        (None, args.as_slice())
+    };
     if args.len() < 4 || args[0] != "--inventory" {
         eprintln!("{}", USAGE);
         return 64;
     }
 
-    match preview(&args[1], &args[2], &args[3..]) {
+    match preview(&args[1], &args[2], &args[3..], window) {
         Ok(code) => code,
         Err(problem) => {
             eprintln!("Unknown. {}", problem);
@@ -73,7 +78,7 @@ fn main() -> u8 {
     }
 }
 
-fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
+fn preview(path: &str, namespace: &str, targets: &[String], window: Option<(&str, &str)>) -> Checked<u8> {
     let bytes = fs::read(path).map_err(|_| String::from("Cannot read inventory."))?;
     let raw = strict::strict(&bytes).ok_or_else(|| String::from("Invalid or duplicate JSON, or reader limit."))?;
     let mut audit = Audit { scope: String::new(), denied: Vec::new(), unresolved: Vec::new(), expected: 0, pages: Vec::new(), checks: Vec::new(), issues: Vec::new(), reported: BTreeSet::new() };
@@ -147,6 +152,10 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
         line(format!("Inventory of {}. Context {}  Server {}", shown(&raw, "taken"), shown(&raw, "context"), shown(&raw, "server")));
     }
     let code = report::show(&objects, &rows, &marks, &removed, shown(&raw, "context"), &mut audit);
+    // Age can only add a gap. Keep the graph and known losses unchanged.
+    if let Some((earliest, now)) = window {
+        input::check_time(text(&raw, "taken"), earliest, now, &mut audit);
+    }
     if !audit.issues.is_empty() {
         for detail in &audit.unresolved {
             eprintln!("Unknown. {}", detail);

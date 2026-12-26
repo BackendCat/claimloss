@@ -32,7 +32,7 @@ scripts against an existing cluster.
 
 ## Planted faults
 
-For each number 1 through 25 unpack a fresh `git archive HEAD` into an
+For each number 1 through 30 unpack a fresh `git archive HEAD` into an
 empty directory. Run `python3 tests/plant.py DIRECTORY NUMBER` from the
 checkout. Link the same .cache/upstream into each directory. In that copy
 build //:claims for faults 1 through 6 and 13. Require a failed proof in step,

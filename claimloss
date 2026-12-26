@@ -9,6 +9,7 @@ if __name__ == "__main__" and signal.getsignal(signal.SIGINT) is signal.default_
     signal.signal(signal.SIGINT, signal.SIG_DFL)
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import http.client
 import json
 import os
@@ -17,6 +18,7 @@ import resource
 import runpy
 import subprocess
 import sys
+import time
 
 HERE = Path(__file__).resolve().parent
 VERSION = "0.2.2"
@@ -42,6 +44,8 @@ def arguments():
     parser.add_argument("-f", "--filename", action="append", metavar="FILE", help="take the objects in a file, a folder or - for stdin")
     parser.add_argument("-R", "--recursive", action="store_true", help="also read folders inside the folder of -f")
     parser.add_argument("--inventory", metavar="FILE", help="read a saved inventory instead of the cluster")
+    parser.add_argument("--max-age", action="append", metavar="SECONDS",
+                        help="require --inventory collection to have started within this many whole UTC seconds")
     parser.add_argument("--prune", nargs=2, metavar=("BEFORE", "AFTER"),
                         help="take what the folder BEFORE has and AFTER has not")
     parser.add_argument("targets", nargs="*", metavar="KIND/NAME")
@@ -60,7 +64,23 @@ def arguments():
         parser.error("-R belongs to -f")
     if args.inventory is not None and (kind or args.context or args.recursive or len(args.filename or [""]) > 1):
         parser.error("a saved inventory takes KIND/NAME, one -f FILE or --prune")
+    if args.max_age is not None:
+        if args.inventory is None or len(args.max_age) != 1:
+            parser.error("use --max-age once with --inventory")
+        value = args.max_age[0]
+        if not value.isascii() or not value.isdecimal() or len(value) > 20 or int(value) >= 2**64:
+            parser.error("--max-age needs an unsigned 64-bit number of seconds")
+        args.max_age = int(value)
     return args
+
+
+def window(seconds):
+    now = datetime.fromtimestamp(time.time_ns() // 1_000_000_000, timezone.utc).replace(tzinfo=None)
+    try:
+        earliest = now - timedelta(seconds=seconds)
+    except OverflowError:
+        earliest = datetime.min
+    return [earliest.isoformat() + "Z", now.isoformat() + "Z"]
 
 
 def main():
@@ -75,6 +95,8 @@ def main():
             targets = ["-f", *args.filename]
         elif args.targets and "/" not in targets[0]:
             targets = [targets[0] + "/" + name for name in targets[1:]]
+        if args.max_age is not None:
+            engine[1:1] = ["--taken-between", *window(args.max_age)]
         command = [*engine, args.inventory, args.namespace or "", *targets]
         os.execv(command[0], command)
 

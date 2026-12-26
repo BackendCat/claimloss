@@ -3,6 +3,42 @@ use super::*;
 const FORMAT: &str = "ClaimInventory";
 const CORE: [&str; 4] = ["v1/namespaces", "v1/persistentvolumeclaims", "v1/persistentvolumes", "v1/pods"];
 
+// Only the exporter's fixed-width UTC form sorts in time order here.
+pub fn check_time(taken: &str, earliest: &str, now: &str, audit: &mut Audit) {
+    if !utc(taken) {
+        audit.gap(String::from("Missing or invalid taken. Expected YYYY-MM-DDTHH:MM:SSZ."));
+    } else if taken > now {
+        audit.gap(String::from("Inventory time is in the future. Check both clocks."));
+    } else if taken < earliest {
+        audit.gap(String::from("Inventory too old. Export again to a new file."));
+    }
+}
+
+fn utc(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    let pattern = b"0000-00-00T00:00:00Z";
+    if bytes.len() != pattern.len() {
+        return false;
+    }
+    for (i, &b) in bytes.iter().enumerate() {
+        if pattern[i] == b'0' {
+            if !b.is_ascii_digit() { return false; }
+        } else if b != pattern[i] {
+            return false;
+        }
+    }
+    let pair = |i: usize| (bytes[i] - b'0') * 10 + (bytes[i + 1] - b'0');
+    let year = u32::from(pair(0)) * 100 + u32::from(pair(2));
+    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let days = match pair(5) {
+        2 => if leap { 29 } else { 28 },
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return false,
+    };
+    year > 0 && pair(8) > 0 && pair(8) <= days && pair(11) < 24 && pair(14) < 60 && pair(17) < 60
+}
+
 pub fn inventory<'a>(raw: &'a Json, audit: &mut Audit) -> Checked<Vec<Object<'a>>> {
     let mut objects = Vec::new();
     if text(raw, "kind") != FORMAT {

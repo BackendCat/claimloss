@@ -31,6 +31,11 @@ FAULTS = [
     ("cli/src/report.rt", "status.conditions", "status.phase"),
     ("claimloss", "signal.signal(signal.SIGINT, signal.SIG_DFL)", "signal.signal(signal.SIGINT, lambda *_: sys.exit(130))"),
     ("cli/src/report.rt", 'RETAIN => "When the claim goes, this PV', 'DELETE => "When the claim goes, this PV'),
+    ("claimloss", 'engine[1:1] = ["--taken-between", *window(args.max_age)]', "pass"),
+    ("cli/src/input.rt", "taken < earliest", "taken <= earliest"),
+    ("cli/src/input.rt", "taken > now", "false"),
+    ("cli/src/main.rt", 'input::check_time(text(&raw, "taken")', 'input::check_time(now'),
+    ("claimloss", "command = [*engine, args.inventory,", "Path(args.inventory).read_bytes()\n        command = [*engine, args.inventory,"),
 ]
 
 if __name__ == "__main__":

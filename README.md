@@ -77,7 +77,7 @@ Stuck in `Terminating`? Before forcing deletion, ask about the claim for the com
 
 Stop on any nonzero exit. Recheck just before deleting.
 
-For offline checks replace FILE with your kubeconfig path. Run `(umask 077 && set -o noclobber && KUBECONFIG=FILE ./inventory > cluster.json)`. On success use `--inventory cluster.json`. Keep the file private. It includes names and storage handles but omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
+For offline checks replace FILE with your kubeconfig path. Run `(umask 077 && set -o noclobber && KUBECONFIG=FILE ./inventory > cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep the file private. It contains names and storage handles but omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
 
 ## What it knows
 

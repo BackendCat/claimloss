@@ -171,15 +171,100 @@ class Preview(unittest.TestCase):
             (new / "x.yml").symlink_to(a)
             self.preview(inventory(), 3, *args)
 
-    def preview(self, raw, status, *targets):
+    def preview(self, raw, status, *targets, fixed=False):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "input.json"
             path.write_text(raw if isinstance(raw, str) else json.dumps(raw))
-            run = subprocess.run([PROGRAM, "--inventory", str(path), *targets], capture_output=True, text=True, timeout=15)
+            command = [PROGRAM, "--inventory", str(path), *targets]
+            if fixed:
+                # 2024-03-01 00:00:00.999999999 UTC. Only the test process can set this clock.
+                freeze = ("import runpy, sys, time; sys.argv.pop(0); "
+                          "time.time_ns = lambda: 1709251200999999999; "
+                          "runpy.run_path(sys.argv[0], run_name='__main__')")
+                command = [sys.executable, "-I", "-c", freeze, *command]
+            run = subprocess.run(command, capture_output=True, text=True, timeout=15)
         self.assertEqual(run.returncode, status, (run.stdout, run.stderr))
         self.assertEqual("No claim, snapshot" in run.stdout, status == 0)
         self.err = run.stderr
         return run.stdout
+
+    def test_old_inventory(self):
+        raw = inventory()
+        raw["taken"] = "2001-01-01T00:00:00Z"
+        self.preview(raw, 0, "pod/lab/writer")
+        self.preview(raw, 3, "--max-age", "300", "pod/lab/writer")
+        self.assertIn("too old", self.err)
+
+    def test_age_boundary(self):
+        raw = inventory()
+        for second, status in [(59, 0), (58, 0), (57, 3)]:
+            raw["taken"] = f"2024-02-29T23:59:{second}Z"
+            self.preview(raw, status, "--max-age", "2", "cm/lab/b", fixed=True)
+        raw["taken"] = "2024-03-01T00:00:01Z"
+        self.preview(raw, 3, "--max-age", "2", "cm/lab/b", fixed=True)
+        self.assertIn("future", self.err)
+        raw["taken"] = "2024-03-01T00:00:00Z"
+        self.preview(raw, 0, "--max-age=0", "cm/lab/b", fixed=True)
+        page(raw, PVC)["metadata"]["continue"] = "next"
+        self.preview(raw, 3, "--max-age=0", "cm/lab/b", fixed=True)
+        self.assertIn("Unfinished list", self.err)
+
+    def test_age_requires_export_time(self):
+        raw = inventory()
+        args = ["--max-age", "9999999999", "cm/lab/b"]
+        self.preview(raw, 3, *args, fixed=True)
+        for value in [None, 1, "", "2024-02-29", "2024-02-29T23:59:59", "2024-02-29T23:59:59+00:00",
+                      "2024-02-29T23:59:59.0Z", "2024-02-29T23:59:59Z ", "2024-2-29T23:59:59Z",
+                      "2024-02-29T23:59:5\uff19Z", "2024-02-29T24:00:00Z", "2024-02-29T23:60:00Z",
+                      "2024-02-29T23:59:60Z", "2023-02-29T00:00:00Z", "1900-02-29T00:00:00Z",
+                      "2024-00-00T00:00:00Z", "2023-04-31T00:00:00Z", "0000-01-01T00:00:00Z"]:
+            with self.subTest(taken=value):
+                raw["taken"] = value
+                self.preview(raw, 3, *args, fixed=True)
+                self.assertIn("taken", self.err)
+        raw["taken"] = "2000-02-29T00:00:00Z"
+        self.preview(raw, 0, *args, fixed=True)
+        self.preview(raw, 0, "--max-age", "18446744073709551615", "cm/lab/b", fixed=True)
+        for name in ["taken", r"ta\u006ben"]:
+            duplicate = '{"' + name + '":"2024-03-01T00:00:00Z",' + json.dumps(raw)[1:]
+            self.preview(duplicate, 3, *args, fixed=True)
+            self.assertIn("duplicate JSON", self.err)
+
+    def test_age_and_losses(self):
+        raw = inventory()
+        raw["taken"] = "2024-02-29T23:59:59Z"
+        item(raw, "pods")["spec"]["temporary"] = ["scratch"]
+        with tempfile.TemporaryDirectory() as folder:
+            before, after = Path(folder) / "before", Path(folder) / "after"
+            before.mkdir()
+            after.mkdir()
+            (before / "ns.json").write_text(json.dumps(obj("Namespace", "lab", "")))
+            for targets, status, loss in [(["namespace", "lab"], 2, "lab/solo"),
+                                          (["--prune", str(before), str(after)], 2, "lab/solo"),
+                                          (["--prune", str(before), str(before)], 0, ""),
+                                          (["pvc/lab/shared"], 1, "lab/shared"),
+                                          (["pod/lab/writer"], 4, "scratch")]:
+                with self.subTest(targets=targets):
+                    fresh = self.preview(raw, status, "--max-age", "1", *targets, fixed=True)
+                    stale = self.preview(raw, 3, "--max-age", "0", *targets, fixed=True)
+                    self.assertIn("too old", self.err)
+                    if loss:
+                        self.assertIn(loss, fresh)
+                        self.assertIn(loss, stale)
+
+    def test_age_reads_once(self):
+        # A second open for the verdict would see an exhausted pipe.
+        raw = inventory()
+        raw["taken"] = "2001-01-01T00:00:00Z"
+        run = subprocess.run([PROGRAM, "--max-age", "9999999999", "--inventory", "/dev/stdin", "ns/lab"],
+                             input=json.dumps(raw), text=True, capture_output=True, timeout=15)
+        self.assertEqual(run.returncode, 2, run)
+        self.assertIn("lab/solo", run.stdout)
+
+    def test_age_usage(self):
+        for value in ["", "-1", "+1", "1.0", "1e3", " 1", "1_0", "\u0661", "18446744073709551616"]:
+            self.preview(inventory(), 64, "--max-age=" + value, "cm/lab/b")
+        self.preview(inventory(), 64, "--max-age", "0", "--max-age", "300", "cm/lab/b")
 
     def test_many_names_in_an_object(self):
         """Anybody who may write a ConfigMap fills it with names. A search from the first one each time takes half a minute."""
@@ -465,7 +550,7 @@ class Preview(unittest.TestCase):
         self.assertIn("lab/shared", out)
 
     def test_usage(self):
-        for words in [[], ["pvc"], ["pvc", "--all", "-l", "a=b"], ["pvc/a", "--all"], ["pvc/a", "b"], ["pvc", ""],
+        for words in [[], ["--max-age", "1", "ns/lab"], ["pvc"], ["pvc", "--all", "-l", "a=b"], ["pvc/a", "--all"], ["pvc/a", "b"], ["pvc", ""],
                       ["pvc", "-l", ""], ["-f", "x", "pvc/a"], ["-f", ""], ["-R", "pvc/a"], ["-n", "", "pvc/a"],
                       ["--inventory", "x", "pvc", "--all"], ["--inventory", "x", "--context", "y", "pvc/a"]]:
             run = subprocess.run([PROGRAM, *words], capture_output=True, env=dict(PATH="/usr/bin:/bin", KUBECONFIG="/dev/null"))
