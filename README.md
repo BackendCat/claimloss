@@ -7,7 +7,7 @@
 [![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-This is not a Kubernetes project, and the Kubernetes project does not endorse it.
+Independent project. No Kubernetes affiliation or endorsement.
 
 ## Example
 
@@ -22,14 +22,14 @@ Claim monitoring/metrics (8Gi) goes with Namespace/monitoring. The disk goes too
   kubectl --context=example patch pv metrics-data --type=json -p='[...
 ```
 
-The shortened command sets that volume to `Retain`. claimloss only prints it.
+The printed command sets `Retain`. claimloss never runs it.
 
 ## Install
 
 The proved build is for x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
-For these files set `file` as in [Download and check](docs/portable.md#download-and-check), then run
+[Set `file`](docs/portable.md#download-and-check) for these downloads and run
 `gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.2.2 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
 
 ### Proved build
@@ -50,7 +50,7 @@ For kubectl, keep the files together and run `export PATH="$PWD:$PATH"`.
 
 ## Use
 
-Use the same targets as for `kubectl delete`.
+Use `kubectl delete` targets.
 
 ```sh
 kubectl claimloss namespace shop shop-test
@@ -62,20 +62,20 @@ helm get manifest web -n shop | kubectl claimloss -n shop -f -
 
 Check the context and server first. All targets count together.
 
-A delete hangs in `Terminating`? Ask about the same claim, volume or namespace before you force it. Notes on standard error say what holds it. As long as the claim is there, the printed command can still keep the disk. [What to do then](docs/terminating.md).
+Stuck in `Terminating`? Check the claim, volume or namespace before forcing deletion. Standard error names blockers. While the claim exists, the printed command can still [save the disk](docs/terminating.md).
 
 | Exit | Meaning |
 |---|---|
 | 0 | No claim, snapshot or `emptyDir` volume goes |
 | 1 | A claim or snapshot goes, but no disk that is set to `Delete` |
-| 2 | A claim goes, and its disk is set to `Delete` |
-| 3 | Unknown. Something could not be read, or an operator may delete more. Losses found so far are shown |
+| 2 | A claim goes with a `Delete` disk |
+| 3 | Incomplete input or possible operator losses. Known losses are shown |
 | 4 | Only files in `emptyDir` volumes go |
 | 64 | The command line is wrong |
 
-So `kubectl claimloss namespace shop && kubectl delete namespace shop` goes on only after a 0.
+Only exit 0 continues past `&&` in `kubectl claimloss namespace shop && kubectl delete namespace shop`.
 
-To ask without access, save the cluster with `KUBECONFIG=FILE inventory > cluster.json` and use `--inventory cluster.json`. The file names all objects, but holds no Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
+For offline checks, run `KUBECONFIG=FILE inventory > cluster.json`, then use `--inventory cluster.json`. The file includes object names and omits Secret values. [`--prune old new`](docs/prune.md) compares two rendered folders for Flux, Argo CD or CI.
 
 ## What it knows
 
