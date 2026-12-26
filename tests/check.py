@@ -133,6 +133,17 @@ class Preview(unittest.TestCase):
         out = self.preview(raw, 2, "namespace/lab")
         self.assertIn("content retained", out)
         self.assertIn("Same CSI disk", out)
+        content = item(raw, CONTENTS)["spec"]
+        content.update(driver="fake", source=dict(volumeHandle="other"))
+        self.assertIn("CSI source differs", self.preview(raw, 2, "cm/lab/a"))
+        content["source"]["volumeHandle"] = "same"
+        shared = page(raw, PVC)["items"][0]
+        shared["spec"]["dataSource"] = dict(kind="VolumeSnapshot", name="copy", apiGroup=SNAP.split("/")[0])
+        out = self.preview(raw, 2, "cm/lab/a")
+        self.assertIn("Restore by source name lab/shared outside", out)
+        self.assertIn("same CSI source", out)
+        shared["spec"]["dataSourceRef"] = dict(kind="PersistentVolumeClaim", name="solo")
+        self.assertIn("Clone by source name lab/shared", self.preview(raw, 2, "cm/lab/a"))
         item(raw, CONTENTS)["spec"]["deletionPolicy"] = "Delete"
         self.assertIn("snapshot deletion requested", self.preview(raw, 2, "namespace/lab"))
         item(raw, PV)["spec"]["claimRef"]["uid"] = "replacement"

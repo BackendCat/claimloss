@@ -76,7 +76,7 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
                     severity = 2;
                     format!("PV {} requests disk deletion (Delete). Check a restore before proceeding.", name)
                 }
-                RETAIN => format!("PV {} keeps the disk for manual recovery (Retain).", name),
+                RETAIN => format!("PV {} requests Retain. Manual recovery required.", name),
                 _ => {
                     audit.gap(format!("Check the reclaim policy on PV {}.", name));
                     format!("PV {} has unknown disk outcome.", name)
@@ -105,6 +105,13 @@ fn matches_ref(reference: &Json, obj: &Object<'_>) -> bool {
 fn reason(objects: &[Object<'_>], rows: &[Row], marks: &[bool], index: usize) -> String {
     let row = &rows[index];
     if row.0 {
+        if row.2.is_empty() {
+            if let Some(Json::Array(owners)) = objects[index].meta.get("ownerReferences") {
+                if !owners.is_empty() {
+                    return String::from("invalid owner scope (already at risk)");
+                }
+            }
+        }
         return String::from("direct deletion");
     }
     for &i in &row.1 {
@@ -154,26 +161,68 @@ fn nested<'a>(obj: &Object<'a>, field: &str, key: &str) -> &'a str {
     obj.raw.get("spec").and_then(|s| s.get(field)).map_or("", |child| text(child, key))
 }
 
+fn snapshot_link(objects: &[Object<'_>], shot: &Object<'_>, claim: &Object<'_>, volume: Option<usize>) -> &'static str {
+    let named = shot.space == claim.space && nested(shot, "source", "persistentVolumeClaimName") == claim.name;
+    if let Some(index) = volume {
+        let pv = &objects[index];
+        let driver = nested(pv, "csi", "driver");
+        let handle = nested(pv, "csi", "volumeHandle");
+        if !driver.is_empty() && !handle.is_empty() && binding(pv, claim) {
+            for content in objects {
+                if !content.is(SNAP, CONTENT) || content.name != shot.field("status", "boundVolumeSnapshotContentName") {
+                    continue;
+                }
+                let source = nested(content, "source", "volumeHandle");
+                if source.is_empty() || nested(content, "volumeSnapshotRef", "uid") != shot.uid {
+                    continue;
+                }
+                if source == handle && driver == content.field("spec", "driver") {
+                    return "same CSI source";
+                }
+                if named {
+                    return "name matches but CSI source differs";
+                }
+            }
+        }
+    }
+    if named { "by source name, verify identity" } else { "" }
+}
+
+fn derived(child: &Object<'_>, source: &Object<'_>) -> bool {
+    for field in ["dataSourceRef", "dataSource"] {
+        let namespace = nested(child, field, "namespace");
+        let space = if namespace.is_empty() { child.space } else { namespace };
+        if !nested(child, field, "name").is_empty() {
+            return space == source.space && nested(child, field, "name") == source.name
+                && source.is(nested(child, field, "apiGroup"), nested(child, field, "kind"));
+        }
+    }
+    false
+}
+
+fn describe_copy(kind: &str, obj: &Object<'_>, removed: bool) {
+    let fate = if removed { "also goes" } else { "outside deletion set" };
+    println!("  {} by source name {}/{} {}. Verify identity and contents.", kind, obj.space, obj.name, fate);
+}
+
 fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>, audit: &mut Audit) {
     let mut found = false;
     for (i, obj) in objects.iter().enumerate() {
-        if obj.is(SNAP, SHOT) && obj.space == claim.space &&
-            nested(obj, "source", "persistentVolumeClaimName") == claim.name {
-            println!("  Snapshot by source name {}/{}. {}", obj.space, obj.name, snapshot(objects, marks, i, audit));
-            found = true;
-        }
-        if obj.is("", CLAIM) && obj.uid != claim.uid {
-            for field in ["dataSourceRef", "dataSource"] {
-                let namespace = nested(obj, field, "namespace");
-                let space = if namespace.is_empty() { obj.space } else { namespace };
-                if space == claim.space && nested(obj, field, "kind") == CLAIM
-                    && nested(obj, field, "apiGroup").is_empty() && nested(obj, field, "name") == claim.name {
-                    let fate = if marks[i] { "also goes" } else { "outside deletion set" };
-                    println!("  Clone by source name {}/{} {}. Contents may differ.", obj.space, obj.name, fate);
-                    found = true;
-                    break;
+        if obj.is(SNAP, SHOT) {
+            let link = snapshot_link(objects, obj, claim, volume);
+            if !link.is_empty() {
+                println!("  Snapshot {}/{} ({}). {}", obj.space, obj.name, link, snapshot(objects, marks, i, audit));
+                found = true;
+                for (j, other) in objects.iter().enumerate() {
+                    if other.is("", CLAIM) && other.uid != claim.uid && derived(other, obj) {
+                        describe_copy("Restore", other, marks[j]);
+                    }
                 }
             }
+        }
+        if obj.is("", CLAIM) && obj.uid != claim.uid && derived(obj, claim) {
+            describe_copy("Clone", obj, marks[i]);
+            found = true;
         }
         if let Some(v) = volume {
             let pv = &objects[v];
@@ -183,7 +232,7 @@ fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: O
             for (j, other) in objects.iter().enumerate() {
                 if other.is("", CLAIM) && binding(obj, other) {
                     let fate = if marks[j] { "also goes" } else { "can still lose the disk" };
-                    println!("  Same CSI disk via {}/{} on {}. It {}.", other.space, other.name, obj.name, fate);
+                    println!("  Same CSI disk via {}/{} on {}. It {}. Retain cannot prevent a second PV deleting it.", other.space, other.name, obj.name, fate);
                     found = true;
                 }
             }
