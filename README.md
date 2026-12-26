@@ -1,6 +1,6 @@
 # claimloss
 
-`kubectl delete namespace monitoring` doesn't say that a disk goes with it. Ask first: `kubectl claimloss namespace monitoring` previews storage losses and deletes nothing.
+[Install](#install) first. `kubectl claimloss namespace monitoring` previews storage loss before deletion. Live checks need kubectl and the plugin on `PATH`.
 
 **Exit 0 covers only the losses listed below.** The preview assumes background deletion. A stale inventory, changes during the check or lost encryption keys can hide data loss. [Check the limits](#limits) first.
 
