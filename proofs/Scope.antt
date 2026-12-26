@@ -1,0 +1,70 @@
+-- Collapse unseen owners to one forced root. Map objects outside the
+-- namespace to an out-of-range index if all their parents stay outside.
+from Rattle.claims.specs use Row, Marks, closure, run, step, fires, lost, all_gone, any_gone
+from Rattle.claims.crate.proofs.Exact use Gone, fixed
+from Prim.Native.Nat use ℕ, zero, suc
+from native.List use get_or
+from std.List use List, [], ◌∷◌, map
+from std.Bool use true, false, false≢true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ◌≡◌, refl, subst
+
+abbrev pub at_row : List Row → ℕ → Row
+at_row rows i = get_or rows i (false, [], [])
+
+lookup : (rows : List Row) (marks : Marks) (i : ℕ) →
+  get_or (step rows marks) i false ≡ fires (at_row rows i) marks
+lookup [] marks i = refl
+lookup (_ ∷ rows) marks zero = refl
+lookup (_ ∷ rows) marks (suc i) = lookup rows marks i
+
+mod _ (f : ℕ → ℕ) where
+  abbrev pub project : Row → Row
+  project r = (r.0, map f r.1, map f r.2)
+
+  abbrev Tracks : Marks → Marks → Type 0
+  Tracks a b = (i : ℕ) → Gone a i → Gone b (f i)
+
+  mod _ (a b : Marks) (le : Tracks a b) where
+    enclosing : (xs : List ℕ) → any_gone xs a ≡ true → any_gone (map f xs) b ≡ true
+    enclosing [] h = h
+    enclosing (x ∷ xs) h = grind (le x, enclosing xs)
+
+    owners : (xs : List ℕ) → all_gone xs a ≡ true → all_gone (map f xs) b ≡ true
+    owners [] h = h
+    owners (x ∷ xs) h = grind (le x, owners xs)
+
+    last : (xs : List ℕ) → lost xs a ≡ true → lost (map f xs) b ≡ true
+    last [] h = h
+    last (x ∷ xs) h = owners (x ∷ xs) h
+
+    trigger : (r : Row) → fires r a ≡ true → fires (project r) b ≡ true
+    trigger r h = grind (enclosing r.1, last r.2)
+
+  -- A hidden row is unconstrained. A visible row keeps all its edges.
+  -- Outside rows may depend only on indices known to stay clear.
+  abbrev pub Represents : List Row → List Row → Type 0
+  Represents full view = (i : ℕ) →
+    Gone (closure view) (f i) ⊎
+    ((project (at_row full i) ≡ at_row view (f i)) ⊎
+     (fires (project (at_row full i)) (closure view) ≡ false))
+
+  mod _ (full view : List Row) (rep : Represents full view) where
+    advance : (a : Marks) → Tracks a (closure view) → Tracks (step full a) (closure view)
+    advance a le i h =
+      let hit = trigger a (closure view) le (at_row full i) (rw (lookup full a i) at h) in
+      elim (rep i) [
+        inl hidden ↦ hidden |
+        inr known ↦ elim known [
+          inl same ↦ rw (fixed view) at (rw (← lookup view (closure view) (f i)) at (subst (λ r. fires r (closure view) ≡ true) same hit)) |
+          inr outside ↦ absurd (false≢true (rw outside at hit)) ] ]
+
+    rounds : (fuel : List Row) (a : Marks) → Tracks a (closure view) →
+      Tracks (run full fuel a) (closure view)
+    rounds [] a le = le
+    rounds (_ ∷ rest) a le = rounds rest (step full a) (advance a le)
+
+    pub scoped_clear : (i : ℕ) → get_or (closure view) (f i) false ≡ false → Gone (closure full) i → ⊥
+    scoped_clear i clear gone =
+      let bound = rounds full (step full []) (advance [] (λ j h. absurd (false≢true h))) in
+      false≢true (rw clear at (bound i gone))

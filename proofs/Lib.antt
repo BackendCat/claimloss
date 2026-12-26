@@ -1,6 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 pub mod Exact
+pub mod Scope
 
 from Rattle.core.specs.Lemmas.Auto use auto, with_elements, with_lists
 from native.List use get_or-eq_default, get_elem?-eq-get_or, lengths
