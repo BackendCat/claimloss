@@ -48,13 +48,15 @@ def path_of(obj):
     return parent + "/" + paths[obj["kind"]] + "/" + meta["name"]
 
 
-def scenario(index):
+def scenario(index, stage=False):
     rng = random.Random(2612000 + index)
     name = f"trial-{index}"
     folder = Path(name)
     if (folder / "roots").exists():
         saved = json.loads((folder / "input.json").read_text())
         roots = json.loads((folder / "roots").read_text())
+        if stage:
+            return
         delete_roots([obj for obj in saved["items"] if obj["metadata"]["uid"] in roots])
         return
     folder.mkdir()
@@ -81,7 +83,8 @@ def scenario(index):
     inventory = dict(kind="List", apiVersion="v1", metadata={}, items=objects)
     (folder / "input.json").write_text(json.dumps(inventory))
     (folder / "roots").write_text(json.dumps([obj["metadata"]["uid"] for obj in roots]))
-    delete_roots(roots)
+    if not stage:
+        delete_roots(roots)
 
 
 def delete_roots(roots):
@@ -95,11 +98,14 @@ def sample():
     return {(o["metadata"]["namespace"], o["metadata"]["name"]) for o in items}
 
 
-def generate(count):
+def generate(count, start=0, stage=False):
+    trials = range(start, start + count)
     with concurrent.futures.ThreadPoolExecutor(max_workers=5) as workers:
-        for i, _ in enumerate(workers.map(scenario, range(count))):
+        for i, _ in enumerate(workers.map(lambda i: scenario(i, stage), trials)):
             if i % 25 == 24:
                 print(i + 1, flush=True)
+    if stage:
+        return
     time.sleep(25)
     seen = sample()
     for _ in range(8):
@@ -110,28 +116,32 @@ def generate(count):
         seen = again
     else:
         raise RuntimeError("PVC membership still changing")
-    for i in range(count):
+    for i in trials:
         name = f"trial-{i}"
         gone = [f"{name}/p{j}" for j in range(3) if (name, f"p{j}") not in seen]
         (Path(name) / "gone").write_text(json.dumps(gone))
-    print("remaining trial claims", sum(n.startswith("trial-") for n, _ in seen))
+    print("remaining trial claims", sum((f"trial-{i}", f"p{j}") in seen for i in trials for j in range(3)))
 
 
-def compare(count, program):
+def compare(count, program, start=0, inventory=None):
+    trials = range(start, start + count)
+    clear = 0
     wrong = total = 0
-    for i in range(count):
+    for i in trials:
         folder = Path(f"trial-{i}")
         roots = ["uid/" + uid for uid in json.loads((folder / "roots").read_text())]
-        command = [program, "-f", str(folder / "input.json"), *roots]
+        command = [program, "-f", inventory or str(folder / "input.json"), *roots]
         run = subprocess.run(command, text=True, capture_output=True, timeout=10)
         expected = sorted(json.loads((folder / "gone").read_text()))
         actual = sorted(line.split()[1] for line in run.stdout.splitlines() if line.startswith("Claim "))
         total += len(expected)
-        if actual != expected or run.returncode != 3:
+        status = int(bool(expected)) if inventory else 3
+        clear += run.returncode == 0
+        if actual != expected or run.returncode != status:
             wrong += 1
             if wrong <= 5:
                 print(i, expected, actual, run.returncode, run.stderr[:300])
-    print(count, "graphs,", total, "claims removed,", wrong, "mismatches")
+    print(count, "graphs,", total, "claims removed,", wrong, "mismatches,", clear, "clear")
     if wrong:
         raise SystemExit(1)
 
@@ -142,5 +152,11 @@ if __name__ == "__main__":
             generate(int(count))
         case ["compare", count, program]:
             compare(int(count), program)
+        case ["stage", start, count]:
+            generate(int(count), int(start), stage=True)
+        case ["delete", start, count]:
+            generate(int(count), int(start))
+        case ["full", start, count, inventory, program]:
+            compare(int(count), program, int(start), inventory)
         case _:
-            raise SystemExit("generate COUNT or compare COUNT PROGRAM")
+            raise SystemExit("See tests/lab/README.md")
