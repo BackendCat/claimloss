@@ -1,6 +1,6 @@
 # Changes
 
-## Unreleased
+## 0.3.0 - 2026-12-26
 
 - `--inventory FILE --max-age SECONDS` gives exit 3 if collection began too
   long ago or the UTC start time is missing, invalid or in the future.
