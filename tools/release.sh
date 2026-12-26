@@ -1,0 +1,29 @@
+#!/bin/bash
+# Pass the binary from the proved build. The launcher and engine ship together.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+version=$1
+program=$2
+test -z "$(git status --porcelain)" || { echo "Commit changes first." >&2; exit 1; }
+test "$(./claimloss --version)" = "claimloss $version"
+grep -Fq "version = \"$version\"" MODULE.bazel
+[[ $(file -bL "$program") == *static* ]]
+umask 022
+name=claimloss-$version-linux-x86_64
+out=.scratch/release
+mkdir -p "$out"
+stage=$(mktemp -d .scratch/package.XXXXXXXX)
+mkdir "$stage/$name"
+install -m755 "$program" "$stage/$name/claimloss-core"
+install -m755 claimloss inventory "$stage/$name/"
+ln -s claimloss "$stage/$name/kubectl-claimloss"
+install -m644 LICENSE SOURCES.md README.md examples/monitoring.json "$stage/$name/"
+tools/licenses.sh > "$stage/$name/LICENSES-OF-OTHERS.txt"
+tar --sort=name --owner=0 --group=0 --numeric-owner --mtime="@$(git log -1 --format=%ct)" \
+  -C "$stage" -c "$name" | gzip -n9 > "$stage/$name.tar.gz"
+(cd "$stage" && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+read -r hash _ < "$stage/$name.tar.gz.sha256"
+sed -e "s/@VERSION@/$version/g" -e "s/@NAME@/$name/g" -e "s/@SHA256@/$hash/g" \
+  krew/claimloss.yaml.in > "$stage/claimloss.yaml"
+mv "$stage/$name.tar.gz" "$stage/$name.tar.gz.sha256" "$stage/claimloss.yaml" "$out/"
+(cd "$out" && sha256sum -c "$name.tar.gz.sha256")
