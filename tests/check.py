@@ -193,6 +193,22 @@ class Preview(unittest.TestCase):
         self.assertNotIn("status.conditions", self.preview(raw, 3, "pvc/lab/solo"))
         self.assertNotIn("status.conditions", self.err)
 
+    def test_unwritable_report(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "input.json"
+            path.write_text(json.dumps(inventory()))
+            command = [PROGRAM, "--inventory", str(path), "ns/lab"]
+            with open("/dev/full", "wb") as full:
+                run = subprocess.run(command, stdout=full, stderr=subprocess.PIPE, timeout=15)
+            self.assertEqual(run.returncode, 3)
+            self.assertIn(b"cannot write the report", run.stderr)
+            import os
+            reader, writer = os.pipe()
+            os.close(reader)
+            with os.fdopen(writer, "wb") as closed:
+                run = subprocess.run(command, stdout=closed, stderr=subprocess.PIPE, timeout=15)
+            self.assertEqual((run.returncode, run.stderr), (3, b""))
+
     def test_roots(self):
         for roots, status, claims in [
             (["cm/lab/a"], 2, ["lab/solo"]),

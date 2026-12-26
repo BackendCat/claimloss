@@ -33,7 +33,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             let obj = &objects[loss.index];
             let why = reason(objects, rows, marks, loss.index);
             let size = capacity(obj, loss.volume.map(|i| &objects[i]));
-            println!("Claim {}/{} ({}) goes {}. {}", obj.space, obj.name, size, why, loss.disk);
+            line(format!("Claim {}/{} ({}) goes {}. {}", obj.space, obj.name, size, why, loss.disk));
             consumers(obj, objects, &links);
             if let Some(i) = loss.volume {
                 if loss.severity == 2 {
@@ -92,7 +92,7 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
             if marks[i] || !descriptions.is_empty() {
                 let fate = if marks[i] { "goes" } else { "stays under this rule" };
-                println!("Snapshot {}/{} {}.{} {}", obj.space, obj.name, fate, descriptions, snapshot(objects, marks, i, contents, audit));
+                line(format!("Snapshot {}/{} {}.{} {}", obj.space, obj.name, fate, descriptions, snapshot(objects, marks, i, contents, audit)));
                 if let Some(copies) = links.copies.get(&(obj.space, obj.name)) {
                     for &j in copies {
                         let other = &objects[j];
@@ -178,8 +178,8 @@ fn summary(objects: &[Object<'_>], marks: &[bool], losses: &[Loss]) {
     }
     let deleted = losses.iter().filter(|loss| loss.severity == 2).count();
     let unknown = losses.iter().filter(|loss| loss.unknown).count();
-    println!("LOSS. Claims that go: {}. Disks set to Delete: {}. Disks unknown: {}. Snapshots that go: {}.",
-        losses.len(), deleted, unknown, snapshots);
+    line(format!("LOSS. Claims that go: {}. Disks set to Delete: {}. Disks unknown: {}. Snapshots that go: {}.",
+        losses.len(), deleted, unknown, snapshots));
 }
 
 fn scratch(objects: &[Object<'_>], marks: &[bool]) -> bool {
@@ -191,11 +191,11 @@ fn scratch(objects: &[Object<'_>], marks: &[bool]) -> bool {
         }
         pods += 1;
         if pods <= SHOWN {
-            println!("Files in emptyDir {} go with {}.", names.join(", "), pod.label());
+            line(format!("Files in emptyDir {} go with {}.", names.join(", "), pod.label()));
         }
     }
     if pods > SHOWN {
-        println!("The emptyDir files of {} more Pods go too.", pods - SHOWN);
+        line(format!("The emptyDir files of {} more Pods go too.", pods - SHOWN));
     }
     pods > 0
 }
@@ -234,9 +234,9 @@ fn consumers(claim: &Object<'_>, objects: &[Object<'_>], links: &index::Index<'_
         }
     }
     if names.is_empty() {
-        println!("  No Pod reference visible.");
+        line(format!("  No Pod reference visible."));
     } else {
-        println!("  Referenced by {}.", names.join(", "));
+        line(format!("  Referenced by {}.", names.join(", ")));
     }
 }
 
@@ -247,9 +247,9 @@ fn retain(volume: &Object<'_>, claim: &Object<'_>, context: &str, audit: &mut Au
             return;
         }
     }
-    println!("  To keep the disk, run this first. It fails if the PV or its claim changed.");
+    line(format!("  To keep the disk, run this first. It fails if the PV or its claim changed."));
     let cluster = if context.is_empty() { String::new() } else { format!(" --context={}", context) };
-    println!("  kubectl{} patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", cluster, volume.name, volume.uid, claim.uid);
+    line(format!("  kubectl{} patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", cluster, volume.name, volume.uid, claim.uid));
 }
 
 fn standard(hold: &Json) -> bool {
@@ -402,7 +402,7 @@ fn derived(child: &Object<'_>, source: &Object<'_>) -> bool {
 
 fn describe_copy(kind: &str, obj: &Object<'_>, removed: bool) {
     let fate = if removed { "also goes" } else { "outside deletion set" };
-    println!("  {} by source name {}/{} {}. Verify identity and contents.", kind, obj.space, obj.name, fate);
+    line(format!("  {} by source name {}/{} {}. Verify identity and contents.", kind, obj.space, obj.name, fate));
 }
 
 fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>, links: &index::Index<'_>) {
@@ -433,7 +433,7 @@ fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: O
                 let other = &objects[j];
                 if binding(obj, other) {
                     let fate = if marks[j] { "also goes" } else { "can still lose the disk" };
-                    println!("  Same CSI disk via {}/{} on {}. It {}. Retain cannot prevent a second PV deleting it.", other.space, other.name, obj.name, fate);
+                    line(format!("  Same CSI disk via {}/{} on {}. It {}. Retain cannot prevent a second PV deleting it.", other.space, other.name, obj.name, fate));
                 }
             }
         }

@@ -141,7 +141,7 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     operators(&objects, &marks, &mut audit);
     let removed = claims::affected(&indices, &marks);
     if !text(&raw, "taken").is_empty() && !text(&raw, "server").is_empty() {
-        println!("Inventory of {}. Context {}  Server {}", shown(&raw, "taken"), shown(&raw, "context"), shown(&raw, "server"));
+        line(format!("Inventory of {}. Context {}  Server {}", shown(&raw, "taken"), shown(&raw, "context"), shown(&raw, "server")));
     }
     let code = report::show(&objects, &rows, &marks, &removed, shown(&raw, "context"), &mut audit);
     if !audit.issues.is_empty() {
@@ -157,7 +157,7 @@ fn preview(path: &str, namespace: &str, targets: &[String]) -> Checked<u8> {
     }
     let status = claims::verdict(audit.expected, &audit.pages, &audit.checks, &removed, code);
     if status == 0 {
-        println!("No claim, snapshot or emptyDir volume goes.");
+        line(format!("No claim, snapshot or emptyDir volume goes."));
     }
     Ok(status)
 }
@@ -232,4 +232,17 @@ fn required<'a>(obj: &'a Json, key: &str) -> Checked<&'a str> {
 
 fn group(version: &str) -> &str {
     version.split_once('/').map_or("", |(g, _)| g)
+}
+
+// A missing verdict cannot mean that there is nothing to lose.
+fn line(mut text: String) {
+    use std::io::Write;
+    text.push('\n');
+    let mut out = std::io::stdout();
+    if let Err(error) = out.write_all(text.as_bytes()).and_then(|_| out.flush()) {
+        if error.kind() != std::io::ErrorKind::BrokenPipe {
+            let _ = std::io::stderr().write_all(b"claimloss: cannot write the report\n");
+        }
+        std::process::exit(UNKNOWN as i32);
+    }
 }
