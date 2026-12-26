@@ -27,20 +27,47 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
             }
             let obj = &objects[loss.index];
             let why = reason(objects, rows, marks, loss.index);
-            println!("Claim {}/{} goes with {}. {}", obj.space, obj.name, why, loss.disk);
-            related(objects, marks, obj, loss.volume, audit);
+            let size = capacity(obj, loss.volume.map(|i| &objects[i]));
+            println!("Claim {}/{} ({}) goes with {}. {}", obj.space, obj.name, size, why, loss.disk);
+            consumers(obj, objects);
+            if let Some(i) = loss.volume {
+                if loss.severity == 2 {
+                    retain(&objects[i], obj, audit);
+                }
+            }
         }
     }
+    for loss in &losses {
+        related(objects, marks, &objects[loss.index], loss.volume);
+    }
     for (i, obj) in objects.iter().enumerate() {
+        if obj.is(SNAP, SHOT) {
+            let mut links = String::new();
+            for loss in &losses {
+                let claim = &objects[loss.index];
+                let link = snapshot_link(objects, obj, claim, loss.volume);
+                if !link.is_empty() {
+                    links.push_str(&format!(" {}/{} ({}).", claim.space, claim.name, link));
+                }
+            }
+            if marks[i] || !links.is_empty() {
+                let fate = if marks[i] { "goes" } else { "stays under this rule" };
+                println!("Snapshot {}/{} {}.{} {}", obj.space, obj.name, fate, links, snapshot(objects, marks, i, audit));
+                for (j, other) in objects.iter().enumerate() {
+                    if other.is("", CLAIM) && derived(other, obj) {
+                        describe_copy("Restore", other, marks[j]);
+                    }
+                }
+            }
+            if marks[i] {
+                code = code.max(1);
+            }
+        }
         if !marks[i] {
             continue;
         }
         if obj.is("", VOLUME) || obj.is(SNAP, CONTENT) {
             audit.gap(format!("{} itself goes. Check its storage separately.", obj.label()));
-        }
-        if obj.is(SNAP, SHOT) {
-            println!("Snapshot {}/{} goes. {}", obj.space, obj.name, snapshot(objects, marks, i, audit));
-            code = code.max(1);
         }
         if obj.is("apps", "StatefulSet") {
             retention(obj, objects, audit);
@@ -52,6 +79,50 @@ pub fn show(objects: &[Object<'_>], rows: &[Row], marks: &[bool], removed: &[usi
         }
     }
     code
+}
+
+fn capacity(claim: &Object<'_>, pv: Option<&Object<'_>>) -> String {
+    let size = pv.map_or("", |volume| volume.field("spec", "size"));
+    let bound = claim.field("spec", "size");
+    let request = claim.field("spec", "requested");
+    for value in [size, bound, request] {
+        if !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.') {
+            if size.is_empty() && bound.is_empty() {
+                return format!("{} requested", value);
+            }
+            return String::from(value);
+        }
+    }
+    String::from("size unknown")
+}
+
+fn consumers(claim: &Object<'_>, objects: &[Object<'_>]) {
+    let mut names = Vec::new();
+    for pod in objects {
+        if !pod.is("", "Pod") || pod.space != claim.space {
+            continue;
+        }
+        let Some(Json::Array(refs)) = pod.raw.get("spec").and_then(|s| s.get("claims")) else { continue; };
+        if refs.iter().any(|r| matches!(r, Json::String(name) if name == claim.name)) {
+            names.push(pod.label());
+        }
+    }
+    if names.is_empty() {
+        println!("  No Pod reference visible.");
+    } else {
+        println!("  Referenced by {}.", names.join(", "));
+    }
+}
+
+fn retain(volume: &Object<'_>, claim: &Object<'_>, audit: &mut Audit) {
+    for word in [volume.name, volume.uid, claim.uid] {
+        if word.starts_with('-') || !word.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') {
+            audit.gap(String::from("Cannot print a Retain command for this identity."));
+            return;
+        }
+    }
+    println!("  To keep this PV after claim deletion, check your context, then run");
+    println!("  kubectl patch pv {} --type=json -p='[{{\"op\":\"test\",\"path\":\"/metadata/uid\",\"value\":\"{}\"}},{{\"op\":\"test\",\"path\":\"/spec/claimRef/uid\",\"value\":\"{}\"}},{{\"op\":\"replace\",\"path\":\"/spec/persistentVolumeReclaimPolicy\",\"value\":\"Retain\"}}]'", volume.name, volume.uid, claim.uid);
 }
 
 fn standard(hold: &Json) -> bool {
@@ -74,9 +145,9 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
             match objects[i].field("spec", POLICY) {
                 DELETE => {
                     severity = 2;
-                    format!("PV {} requests disk deletion (Delete). Check a restore before proceeding.", name)
+                    format!("PV {} requests disk deletion (Delete).", name)
                 }
-                RETAIN => format!("PV {} requests Retain. Manual recovery required.", name),
+                RETAIN => format!("PV {} requests Retain. After release, create a matching PVC with volumeName set to this PV and have an admin reserve the PV for the new claim.", name),
                 _ => {
                     audit.gap(format!("Check the reclaim policy on PV {}.", name));
                     format!("PV {} has unknown disk outcome.", name)
@@ -85,7 +156,7 @@ fn assess(objects: &[Object<'_>], index: usize, marks: &[bool], audit: &mut Audi
         }
         _ => {
             audit.gap(format!("{} lacks a verified two-way binding to PV {:?}.", obj.label(), name));
-            String::from("Disk outcome unknown.")
+            format!("Disk outcome unknown for PV {:?}.", name)
         }
     };
     Loss { index, volume, severity, disk }
@@ -205,24 +276,10 @@ fn describe_copy(kind: &str, obj: &Object<'_>, removed: bool) {
     println!("  {} by source name {}/{} {}. Verify identity and contents.", kind, obj.space, obj.name, fate);
 }
 
-fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>, audit: &mut Audit) {
-    let mut found = false;
+fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: Option<usize>) {
     for (i, obj) in objects.iter().enumerate() {
-        if obj.is(SNAP, SHOT) {
-            let link = snapshot_link(objects, obj, claim, volume);
-            if !link.is_empty() {
-                println!("  Snapshot {}/{} ({}). {}", obj.space, obj.name, link, snapshot(objects, marks, i, audit));
-                found = true;
-                for (j, other) in objects.iter().enumerate() {
-                    if other.is("", CLAIM) && other.uid != claim.uid && derived(other, obj) {
-                        describe_copy("Restore", other, marks[j]);
-                    }
-                }
-            }
-        }
         if obj.is("", CLAIM) && obj.uid != claim.uid && derived(obj, claim) {
             describe_copy("Clone", obj, marks[i]);
-            found = true;
         }
         if let Some(v) = volume {
             let pv = &objects[v];
@@ -233,13 +290,9 @@ fn related(objects: &[Object<'_>], marks: &[bool], claim: &Object<'_>, volume: O
                 if other.is("", CLAIM) && binding(obj, other) {
                     let fate = if marks[j] { "also goes" } else { "can still lose the disk" };
                     println!("  Same CSI disk via {}/{} on {}. It {}. Retain cannot prevent a second PV deleting it.", other.space, other.name, obj.name, fate);
-                    found = true;
                 }
             }
         }
-    }
-    if !found {
-        println!("  No linked copy visible. Verify recovery separately.");
     }
 }
 

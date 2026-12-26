@@ -158,6 +158,24 @@ class Preview(unittest.TestCase):
                 if not claims:
                     self.assertEqual(len(out.splitlines()), 1)
 
+    def test_advice(self):
+        raw = inventory()
+        volume = item(raw, PV)
+        volume["spec"]["size"] = "4Gi"
+        pod = obj("Pod", "writer", spec=dict(claims=["solo"]))
+        raw[LIST].append(resources("pods", pod))
+        raw["expected"].append("v1/pods")
+        out = self.preview(raw, 2, "ns/lab")
+        self.assertIn("Claim lab/solo (4Gi)", out)
+        self.assertIn("Pod/lab/writer", out)
+        self.assertIn("kubectl patch pv solo --type=json", out)
+        self.assertIn("/spec/claimRef/uid", out)
+        self.assertIn("volumeName", out)
+        self.assertEqual(out.count("Snapshot lab/copy"), 1)
+        self.assertLess(out.index("Claim lab/shared"), out.index("Snapshot lab/copy"))
+        volume["metadata"]["uid"] = "evil'uid"
+        self.assertNotIn("kubectl patch", self.preview(raw, 3, "cm/lab/a"))
+
     def test_storage(self):
         raw = inventory()
         for volume in page(raw, PV)["items"]:
@@ -291,6 +309,24 @@ class Projection(unittest.TestCase):
             api.calls, api.last, api.entries = 0, meta, entries
             with self.assertRaises(ValueError):
                 EXPORT["collect"](api, ("v1", "configmaps", "ConfigMap", True), 1)
+
+    def test_get_only(self):
+        from unittest.mock import Mock
+        proxy = EXPORT["Proxy"]("/unused")
+        proxy.request = Mock()
+        response = Mock(status=200)
+        response.read.return_value = b"{}"
+        proxy.getresponse = Mock(return_value=response)
+        proxy.read("/api/v1/namespaces")
+        self.assertEqual(proxy.request.call_args.args, ("GET", "/api/v1/namespaces"))
+
+    def test_pods(self):
+        pod = obj("Pod", "reader", spec=dict(containers=[dict(env=["CANARY"])],
+                  volumes=[dict(persistentVolumeClaim=dict(claimName="solo")),
+                           dict(name="tmp", ephemeral={})]))
+        projected = EXPORT["project"](pod, ("v1", "pods", "Pod", True))
+        self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"]})
+        self.assertNotIn("CANARY", json.dumps(projected))
 
     def test_metadata(self):
         secret = obj("Secret", "example", data=dict(sample="CANARY"))

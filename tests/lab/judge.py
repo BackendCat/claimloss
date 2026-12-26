@@ -130,7 +130,7 @@ def compare(count, program, start=0, inventory=None):
     for i in trials:
         folder = Path(f"trial-{i}")
         roots = ["uid/" + uid for uid in json.loads((folder / "roots").read_text())]
-        command = [program, "-f", inventory or str(folder / "input.json"), *roots]
+        command = [program, "--inventory", inventory or str(folder / "input.json"), *roots]
         run = subprocess.run(command, text=True, capture_output=True, timeout=10)
         expected = sorted(json.loads((folder / "gone").read_text()))
         actual = sorted(line.split()[1] for line in run.stdout.splitlines() if line.startswith("Claim "))
