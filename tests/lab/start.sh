@@ -26,7 +26,7 @@ start etcd --name lab --data-dir=lab.db --listen-client-urls=http://127.0.0.1:26
 sleep 1
 kill -0 "$(<etcd.pid)"
 start kube-apiserver --etcd-servers=http://127.0.0.1:26379 --secure-port=26443 \
-  --bind-address=127.0.0.1 --advertise-address=127.0.0.1 --tls-cert-file=local.crt \
+  --bind-address=127.0.0.1 --advertise-address=127.0.0.1 --endpoint-reconciler-type=none --tls-cert-file=local.crt \
   --tls-private-key-file=local.key --client-ca-file=local.crt --service-account-key-file=local.crt \
   --service-account-signing-key-file=local.key --service-account-issuer=https://kubernetes.default.svc \
   --authorization-mode=RBAC --anonymous-auth=false --service-cluster-ip-range=10.234.0.0/16
@@ -39,7 +39,7 @@ start kube-controller-manager --kubeconfig="$KUBECONFIG" --authentication-kubeco
   --authorization-kubeconfig="$KUBECONFIG" --bind-address=127.0.0.1 --secure-port=26444 \
   --leader-elect=false --enable-hostpath-provisioner=true --root-ca-file=local.crt \
   --service-account-private-key-file=local.key --kube-api-qps=200 --kube-api-burst=400 \
-  --controllers=garbagecollector,namespace,persistentvolume-binder,pvc-protection,pv-protection,statefulset,ephemeral-volume,serviceaccount
+  --controllers=clusterrole-aggregation,garbagecollector,namespace,persistentvolume-binder,pvc-protection,pv-protection,statefulset,ephemeral-volume,serviceaccount
 ./kubectl create -f volumesnapshotclasses.yaml -f volumesnapshotcontents.yaml -f volumesnapshots.yaml
 ./kubectl wait --for=condition=Established crd --all
 start snapshot-controller --kubeconfig="$KUBECONFIG" --leader-election=false
