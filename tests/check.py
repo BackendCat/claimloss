@@ -689,6 +689,25 @@ class Projection(unittest.TestCase):
         self.assertEqual(projected["spec"], {"claims": ["solo", "reader-tmp"], "temporary": ["files", "ram"]})
         self.assertNotIn("CANARY", json.dumps(projected))
 
+    def test_helm_projection(self):
+        policy = "helm.sh/resource-policy"
+        template = obj("PersistentVolumeClaim", "data", spec=dict(private="CANARY"))
+        sts = obj("StatefulSet", "db", version="apps/v1",
+                  spec=dict(volumeClaimTemplates=[template], replicas=3, ordinals={"start": 4},
+                            persistentVolumeClaimRetentionPolicy=dict(whenScaled="Delete")))
+        resource = ("apps/v1", "statefulsets", "StatefulSet", True)
+        self.assertEqual(EXPORT["project"](sts, resource)["metadata"]["annotations"], {})
+        sts["metadata"]["annotations"] = {policy: "keep", "private": "CANARY"}
+        live = EXPORT["project"](sts, resource)
+        self.assertEqual(live["metadata"]["annotations"], {policy: "keep"})
+        self.assertEqual(live["spec"], dict(volumeClaimTemplates=[dict(metadata=dict(name="data"))],
+                                           replicas=3, ordinals={"start": 4},
+                                           persistentVolumeClaimRetentionPolicy=dict(whenScaled="Delete")))
+        self.assertNotIn("CANARY", json.dumps(live))
+        secret = obj("Secret", "s")
+        secret["metadata"]["annotations"] = {policy: "CANARY"}
+        self.assertEqual(EXPORT["project"](secret, ("v1", "secrets", "Secret", True))["metadata"]["annotations"], {})
+
     def test_metadata(self):
         secret = obj("Secret", "example", data=dict(sample="CANARY"))
         secret["metadata"].update(annotations=dict(example="CANARY"), managedFields=[dict(value="CANARY")])

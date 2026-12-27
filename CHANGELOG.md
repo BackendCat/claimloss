@@ -1,5 +1,11 @@
 # Changes
 
+## Unreleased
+
+- Saved inventories record the live Helm keep decision and StatefulSet
+  template names, replica count and starting ordinal. Other annotations
+  and template contents stay out of the file.
+
 ## 0.3.2 - 2026-12-27
 
 - Warn when removing a Pod can let a terminating volume claim disappear.

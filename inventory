@@ -39,6 +39,13 @@ def project(item, resource):
     version, plural, kind, namespaced = resource
     meta = item["metadata"]
     clean = pick(meta, "namespace name uid deletionTimestamp finalizers")
+    # Helm checks the live value on upgrade. An empty map records a negative
+    # observation. Older exports have no annotation evidence at all.
+    policy = "helm.sh/resource-policy"
+    annotations = meta.get("annotations", {})
+    if not isinstance(annotations, dict) or not isinstance(annotations.get(policy, ""), str):
+        raise ValueError("invalid annotations")
+    clean["annotations"] = {policy: "keep"} if annotations.get(policy) == "keep" else {}
     clean["ownerReferences"] = [pick(ref, IDENTITY + " blockOwnerDeletion controller")
                                 for ref in meta.get("ownerReferences", [])]
     if bool(meta.get("namespace")) != namespaced:
@@ -78,6 +85,14 @@ def project(item, resource):
         spec["source"] = pick(raw["source"], "volumeHandle persistentVolumeClaimName volumeSnapshotContentName")
     if "names" in raw:
         spec["names"] = pick(raw["names"], "kind plural")
+    if key == ("apps", "statefulsets"):
+        spec["volumeClaimTemplates"] = [
+            {"metadata": {"name": template["metadata"]["name"]}}
+            for template in raw.get("volumeClaimTemplates", [])
+        ]
+        spec.update(pick(raw, "replicas"))
+        if "ordinals" in raw:
+            spec["ordinals"] = pick(raw["ordinals"], "start")
     if "persistentVolumeClaimRetentionPolicy" in raw:
         spec["persistentVolumeClaimRetentionPolicy"] = pick(raw["persistentVolumeClaimRetentionPolicy"], "whenDeleted whenScaled")
     return obj
