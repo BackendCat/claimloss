@@ -92,7 +92,7 @@ class Selection(Files):
         self.assertFalse(self.plan(no_hooks=True).gaps)
 
     def test_bad_file(self):
-        for text in ("", OLD + OLD, OLD.replace("name: solo", "name: solo\n  name: bad"),
+        for text in (OLD + OLD, OLD.replace("name: solo", "name: solo\n  name: bad"),
                      OLD.replace("name: solo", "name: [CANARY"), OLD.replace("name: solo", "name: *unknown")):
             self.old.write_text(text)
             with self.assertRaises(ValueError) as error:
@@ -185,6 +185,16 @@ class Command(Files):
         self.old.write_text(OLD + "---\n" + HOOK.replace("Job", "PersistentVolumeClaim"))
         self.uninstall(0)
 
+    def test_no_ordinary_manifest(self):
+        self.old.write_text("")
+        self.hooks.write_text(HOOK)
+        out = self.uninstall(3, "--hooks", self.hooks)
+        self.assertIn("No ordinary objects", out)
+        self.assertIn("post-delete", out)
+        self.assertIn("PVC lab/solo unknown", out)
+        self.assertIn("PV shared unknown", out)
+        self.assertIn("No ordinary objects", self.uninstall(3))
+
     def test_hooks_in_complete_render(self):
         self.new.write_text(self.new.read_text() + "\n---\n" + HOOK)
         self.assertIn("PVC lab/solo goes", self.upgrade(2, "--hooks", self.new))
@@ -254,6 +264,17 @@ class Command(Files):
         self.assertIn("whenScaled Delete", self.upgrade(3))
         claim["metadata"]["ownerReferences"][0]["uid"] = "stale"
         self.assertIn("PVC lab/data-db-0 unknown", self.uninstall(3))
+
+    def test_scale_up_and_defaults(self):
+        sts, claim = self.stateful("Retain")
+        self.new.write_text(json.dumps(sts).replace('"replicas": 2', '"replicas": 3'))
+        self.assertIn("PVC lab/data-db-0 stays", self.upgrade(0))
+        del sts["spec"]["persistentVolumeClaimRetentionPolicy"]
+        self.assertIn("whenDeleted Retain, whenScaled Retain", self.uninstall(0))
+        pod = item(self.raw, "pods")
+        pod["metadata"]["ownerReferences"] = [ref(sts)]
+        claim["metadata"]["ownerReferences"] = [ref(pod)]
+        self.assertIn("goes with its only owner Pod/lab/writer", self.uninstall(2))
 
     def test_uncertain_storage(self):
         self.old.write_text(json.dumps(obj("PersistentVolume", "solo", "")))

@@ -133,7 +133,7 @@ class Plan:
         before = self.manifest(old, active if new is None else None)
         after = self.manifest(new, active) if new is not None else {}
         if not before:
-            raise ValueError("No ordinary objects in the installed manifest.")
+            self.gaps.append("No ordinary objects in the installed manifest. Check the export.")
         if new is not None and not after:
             self.gaps.append("No ordinary objects in the upgrade. Check for an empty render.")
         if hooks is not None:
@@ -188,8 +188,10 @@ class Plan:
         current, proposed = live["spec"], new["spec"]
         field = "persistentVolumeClaimRetentionPolicy"
         if any(s.get(field, {}).get("whenScaled") == "Delete" for s in (current, proposed)):
-            if (current.get("replicas") != proposed.get("replicas", 1)
-                    or current.get("ordinals", {}).get("start", 0) != proposed.get("ordinals", {}).get("start", 0)):
+            old, target = current.get("replicas"), proposed.get("replicas", 1)
+            start = current.get("ordinals", {}).get("start", 0)
+            if (type(old) is not int or type(target) is not int or old > target
+                    or start != proposed.get("ordinals", {}).get("start", 0)):
                 self.gaps.append(label(key) + " may scale down with whenScaled Delete.")
 
 
@@ -374,7 +376,9 @@ def report(plan, result):
             fate = {"Delete": "goes, disk deletion requested", "Retain": "stays released, disk stays",
                     "Recycle": "may be reused, data may be scrubbed, disk unknown"}.get(policy, "unknown")
         elif uncertain:
+            # The existing warning already applies to the whole selection.
             fate = "unknown"
+            check = False
         else:
             fate = "stays bound, disk stays"
             check = False
