@@ -8,7 +8,7 @@ import sys
 import tempfile
 import unittest
 
-from check import MAP, PVC, PV, inventory, item, obj, page, ref, resources
+from check import PVC, PV, inventory, item, obj, page, ref, resources
 
 HELM = runpy.run_path(str(Path(__file__).resolve().parents[1] / "helm_preview.py"))
 POLICY = HELM["POLICY"]
@@ -173,6 +173,45 @@ class Command(Files):
         self.old.write_text(OLD + "---\n" + HOOK.replace("Job", "PersistentVolumeClaim"))
         self.uninstall(0)
 
+    def test_hooks_in_complete_render(self):
+        self.new.write_text(self.new.read_text() + "\n---\n" + HOOK)
+        self.assertIn("PVC lab/solo goes", self.upgrade(2, "--hooks", self.new))
+        self.new.write_text(self.new.read_text().replace("post-delete", "post-upgrade"))
+        out = self.upgrade(3, "--hooks", self.new)
+        self.assertEqual(out.count("post-upgrade"), 1)
+        self.assertIn("hook-succeeded", out)
+        self.assertIn("PVC lab/shared unknown", out)
+        self.hooks.write_text(HOOK.replace("Job", "PersistentVolumeClaim").replace(
+            "batch/v1", "v1").replace("cleanup", "shared").replace("post-delete", "post-install"))
+        out = self.uninstall(0, "--hooks", self.hooks)
+        self.assertIn("PersistentVolumeClaim/lab/shared is a hook", out)
+        self.assertIn("PVC lab/shared stays", out)
+        self.assertIn("Expected only hook", self.uninstall(3, "--hooks", self.old))
+
+    def test_upgrade_also_changes_reclaim(self):
+        before = page(self.raw, PV)["items"][0]
+        claim = obj("PersistentVolumeClaim", "shared")
+        self.old.write_text(json.dumps(claim) + "\n---\n" + json.dumps(before))
+        self.new.write_text(json.dumps(before).replace("Retain", "Delete"))
+        out = self.upgrade(3)
+        self.assertIn("PVC lab/shared goes", out)
+        self.assertIn("PV shared unknown", out)
+        self.assertIn("reclaim policy may change", out)
+        self.new.write_text(json.dumps(before))
+        self.assertIn("PV shared stays released", self.upgrade(1))
+        del before["spec"]["persistentVolumeReclaimPolicy"]
+        self.new.write_text(json.dumps(before))
+        before["spec"]["persistentVolumeReclaimPolicy"] = "Retain"
+        self.assertIn("reclaim policy may change", self.upgrade(3))
+
+    def test_unresolved_volume_owner(self):
+        pv = item(self.raw, PV)
+        pv["metadata"]["ownerReferences"] = [ref(obj("Namespace", "missing", ""))]
+        self.assertIn("PV solo unknown", self.uninstall(3))
+        pv["metadata"]["ownerReferences"] = [ref(item(self.raw, "namespaces"))]
+        self.old.write_text(json.dumps(obj("Namespace", "lab", "")))
+        self.assertIn("PV solo goes under the deletion rule, disk unknown", self.uninstall(3))
+
     def stateful(self, policy):
         sts = obj("StatefulSet", "db", version="apps/v1",
                   spec=dict(replicas=2, volumeClaimTemplates=[{"metadata": {"name": "data"}}],
@@ -254,7 +293,6 @@ class Command(Files):
                       ["--inventory", self.old, "-n", "lab", *helm, "--hooks", self.hooks, "--no-hooks"]]:
             run = subprocess.run([PROGRAM, *words], capture_output=True, timeout=10)
             self.assertEqual(run.returncode, 64, run)
-
 
 
 if __name__ == "__main__":

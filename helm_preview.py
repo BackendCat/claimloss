@@ -11,6 +11,7 @@ import tempfile
 
 POLICY = "helm.sh/resource-policy"
 HOOK = "helm.sh/hook"
+RECLAIM = "persistentVolumeReclaimPolicy"
 CLAIM = ("", "PersistentVolumeClaim")
 VOLUME = ("", "PersistentVolume")
 SET = ("apps", "StatefulSet")
@@ -73,6 +74,8 @@ class Plan:
         self.reasons = {}
         self.templates = {}
         self.gaps = []
+        self.hook_notes = []
+        self.changing = set()
         for page in raw["lists"]:
             kind = resource(page)
             scope = page["namespaced"]
@@ -104,9 +107,17 @@ class Plan:
             if HOOK in annotations:
                 events = {e.strip().lower() for e in annotations[HOOK].split(",")}
                 active = {"pre-" + event, "post-" + event} & events if event else set()
+                name = f"{word(obj['kind'])}/{word(meta['name'])}"
+                if resource(obj) in (CLAIM, VOLUME):
+                    name = label(self.identity(obj))
+                    self.hook_notes.append(f"{name} is a hook, separate from ordinary release objects.")
                 if active:
-                    self.gaps.append(f"{word(obj['kind'])}/{word(meta['name'])} runs as a "
-                                     f"{', '.join(sorted(active))} hook. Its effects are unknown.")
+                    policy = annotations.get("helm.sh/hook-delete-policy", "before-hook-creation")
+                    rules = [rule.strip() for rule in policy.split(",")]
+                    known = {"before-hook-creation", "hook-succeeded", "hook-failed"}
+                    cleanup = ", ".join(rules) if set(rules) <= known else "unknown"
+                    self.gaps.append(f"{name} runs as a {', '.join(sorted(active))} hook. "
+                                     f"Hook cleanup policy {cleanup}. Its effects are unknown.")
                 continue
             if hooks_only:
                 raise ValueError("Expected only hook resources in --hooks.")
@@ -126,9 +137,21 @@ class Plan:
         if new is not None and not after:
             self.gaps.append("No ordinary objects in the upgrade. Check for an empty render.")
         if hooks is not None:
-            self.manifest(hooks, event, hooks_only=True)
+            # A complete helm template render includes its own hooks.
+            if hooks != new:
+                self.manifest(hooks, event, hooks_only=True)
         elif not no_hooks:
             self.gaps.append("Hook list missing. Supply --hooks FILE or confirm --no-hooks.")
+        for key, proposed in after.items():
+            if key[:2] != VOLUME or key not in self.objects:
+                continue
+            # Helm may patch a retained volume before deleting a dropped PVC.
+            current = self.objects[key]["spec"].get(RECLAIM)
+            original = before.get(key, {}).get("spec", {})
+            target = proposed.get("spec", {})
+            if (RECLAIM in original or RECLAIM in target) and target.get(RECLAIM) != current:
+                self.changing.add(key)
+                self.gaps.append(label(key) + " reclaim policy may change before claim deletion.")
         for key, obj in before.items():
             live = self.objects.get(key)
             if live is None:
@@ -152,7 +175,7 @@ class Plan:
                 reason = "stored keep" if keep else "uninstall target"
             else:
                 annotations = live["metadata"].get("annotations")
-                if annotations is None:
+                if not isinstance(annotations, dict) or not isinstance(annotations.get(POLICY, ""), str):
                     self.gaps.append("Live keep unknown for " + label(key) + ". Export again.")
                     continue
                 keep = annotations.get(POLICY) == "keep"
@@ -290,6 +313,8 @@ def report(plan, result):
         raise ValueError("Claim identities disagree with the deletion report.")
     bound, shared = bindings(claims, volumes)
     notes = template_notes(plan, claims)
+    for note in plan.hook_notes:
+        print(note)
     for key, reason in plan.reasons.items():
         print(f"{label(key)} ({reason}).")
     for key, obj in {**claims, **volumes}.items():
@@ -320,30 +345,40 @@ def report(plan, result):
               "".join(" " + part + "." for part in notes[key]))
 
     diagnostics = set(result.stderr.splitlines())
+    live = {obj["metadata"]["uid"] for obj in plan.objects.values()
+            if "deletionTimestamp" not in obj["metadata"]}
     for key, obj in volumes.items():
-        policy = obj["spec"].get("persistentVolumeReclaimPolicy")
+        policy = obj["spec"].get(RECLAIM)
         if policy not in ("Delete", "Retain", "Recycle"):
             policy = "unknown"
         claim = bound.get(key)
+        check = True
         if key in plan.roots or f"Unknown. {label(key)} itself goes. Check its storage separately." in diagnostics:
             fate = "goes under the deletion rule, disk unknown"
+        elif key in plan.changing:
+            fate = "unknown, changing reclaim policy"
+        elif any(owner["uid"] not in live for owner in obj["metadata"]["ownerReferences"]):
+            fate = "unknown, unresolved volume owner"
         elif key in shared:
             fate = "unknown, shared CSI disk"
         elif claim is None:
             if obj.get("status", {}).get("phase") == "Available" and "claimRef" not in obj["spec"] and not uncertain:
                 fate = "stays unbound, disk stays"
+                check = False
             else:
                 fate = "unknown, no verified two-way binding"
         elif "deletionTimestamp" in obj["metadata"]:
             fate = "unknown, already terminating"
         elif claim in removed:
+            check = policy not in ("Delete", "Retain")
             fate = {"Delete": "goes, disk deletion requested", "Retain": "stays released, disk stays",
                     "Recycle": "may be reused, data may be scrubbed, disk unknown"}.get(policy, "unknown")
         elif uncertain:
             fate = "unknown"
         else:
             fate = "stays bound, disk stays"
-        if policy == "unknown" or ("unknown" in fate and fate != "unknown"):
+            check = False
+        if policy == "unknown" or check:
             plan.gaps.append(label(key) + " needs a storage check.")
         source = " for " + "/".join(claim[2:]) if claim else ""
         print(f"PV {key[3]} {fate}. Reclaim policy {policy}{source}.")
