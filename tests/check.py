@@ -11,7 +11,6 @@ import unittest
 from unittest.mock import Mock, patch
 
 
-PROGRAM = sys.argv.pop(1)
 EXPORT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "inventory"))
 LIST = "lists"
 PVC = "persistentvolumeclaims"
@@ -83,18 +82,13 @@ class Preview(unittest.TestCase):
         claim = item(raw, PVC)
         claim["metadata"]["name"] = "data-db-east-db-0"
         item(raw, PV)["spec"]["claimRef"] = ref(claim)
-        with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder) / "input.json"
-            for owners in ([], [ref(long)]):
-                claim["metadata"]["ownerReferences"] = owners
-                path.write_text(json.dumps(raw))
-                run = subprocess.run([PROGRAM, "--inventory", str(path), "ns/lab"],
-                                     capture_output=True, text=True, timeout=15)
-                self.assertEqual(run.returncode, 3)
-                warnings = [line.split("under ")[-1].split()[0] for line in run.stderr.splitlines()
-                            if "may still acquire an owner" in line]
-                self.assertEqual(warnings, ([] if owners else ["StatefulSet/lab/db-east"]) +
-                                 ["StatefulSet/lab/db"])
+        for owners in ([], [ref(long)]):
+            claim["metadata"]["ownerReferences"] = owners
+            self.preview(raw, 3, "ns/lab")
+            warnings = [line.split("under ")[-1].split()[0] for line in self.err.splitlines()
+                        if "may still acquire an owner" in line]
+            self.assertEqual(warnings, ([] if owners else ["StatefulSet/lab/db-east"]) +
+                             ["StatefulSet/lab/db"])
 
     def test_definition(self):
         raw = inventory()
@@ -718,4 +712,5 @@ class Projection(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    PROGRAM = sys.argv.pop(1)
     unittest.main()

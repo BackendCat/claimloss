@@ -10,7 +10,7 @@ import tempfile
 import time
 import unittest
 
-from check import PROGRAM, MAP, PV, PVC, inventory, item, obj, page
+from check import MAP, PV, PVC, inventory, item, obj, page
 
 # Plays kubectl config view, kubectl get and kubectl proxy from the files beside it.
 KUBECTL = '''#!/usr/bin/env python3
@@ -153,4 +153,5 @@ class Live(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    PROGRAM = sys.argv.pop(1)
     unittest.main()

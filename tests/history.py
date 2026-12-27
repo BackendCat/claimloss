@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from check import EXPORT, PROGRAM, MAP, PVC, item, inventory, obj, page, resources
+from check import EXPORT, MAP, PVC, item, inventory, obj, page, resources
 
 
 def owner(node):
@@ -74,6 +74,7 @@ def history(rng, path):
 
 
 if __name__ == "__main__":
+    PROGRAM = sys.argv.pop(1)
     rng = random.Random(2612)
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 250
     with tempfile.TemporaryDirectory() as folder:
