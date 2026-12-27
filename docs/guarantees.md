@@ -29,6 +29,21 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 
 No proof covers the way from the cluster to the rule or from the rule to the screen. A wrong join of UIDs there would mislead, and only tests look for it.
 
+In [cluster trials](../tests/lab/README.md), all 300 random cases matched Kubernetes 1.38 deletions. These trials concern the deletion rule.
+
+## Helm files
+
+The [Helm preview](helm.md) passes selected live UIDs to the same engine.
+An empty selection still runs the inventory checks. The report checks the
+claim count and status before matching losses to names. An unknown result
+can still list losses. The two readers see the same inventory bytes.
+
+[Tests](../tests/helm.py) cover the YAML reader, release comparison,
+selection of UIDs, hook warnings, template names, two-way bindings and
+printed outcomes. A wrong selection can give the graph the wrong roots.
+No proof establishes that the manifest matches the deployed revision,
+the inventory is current or a disk still holds readable bytes.
+
 ## Saved inventories
 
 A disk added after export can go with a namespace that was empty in the file.

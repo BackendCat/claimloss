@@ -59,7 +59,6 @@ kubectl claimloss namespace shop shop-test
 kubectl claimloss -n shop statefulset/db pvc/uploads
 kubectl claimloss -n shop deployments -l app=web
 kubectl claimloss --context staging -f folder/
-helm get manifest web -n shop | kubectl claimloss -n shop -f -
 ```
 
 Check the cluster first, especially for a patch without `--context`.
@@ -79,6 +78,16 @@ Stop on any nonzero exit. Recheck just before deleting.
 
 Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) && trap 'rm -f "$t"' EXIT && KUBECONFIG=FILE ./inventory >"$t" && test ! -d cluster.json && ln "$t" cluster.json)`. On success use `--inventory cluster.json`. [Limit its age](docs/guarantees.md#saved-inventories) with `--max-age SECONDS`. Keep it private. It omits Secret values but includes names and handles. [`--prune old new`](docs/prune.md) compares rendered folders for Flux, Argo CD or CI.
 
+### Helm 3.19.2
+
+The [source build](docs/helm.md) adds offline `--helm-uninstall` and
+`--helm-upgrade` previews. Both need PyYAML 6. Check the revision and
+keep the files private. Missing hooks give 3.
+
+```sh
+claimloss --inventory live.json -n shop --helm-uninstall installed.yaml --hooks hooks.yaml
+```
+
 ## What it knows
 
 - **Owners.** A claim goes when all its owners go, through any number of steps. That covers StatefulSets with `whenDeleted: Delete` and ephemeral volumes.
@@ -86,6 +95,10 @@ Offline, substitute your kubeconfig for FILE. Run `(t=$(mktemp ./.inv.XXXXXXXX) 
 - **Snapshots.** It names those that go, and the `deletionPolicy` of their content.
 - **Rights.** If you can't list something that matters, the answer is 3.
 - **Operators.** Deleting an unrecognised resource beside a retained claim gives 3. Snapshots have separate rules.
+
+## Guarantees
+
+In a proved build, the Rattle compiler checks that the rule finds exactly the deletions in the supplied graph. Exit 0 needs all relevant lists and no lost claim. Tests cover Helm selection, reading the cluster, matching owners and printing. A wrong UID match could hide a loss. [Proofs and tests](docs/guarantees.md). Nobody has audited it. Rattle is a research preview.
 
 ## Limits
 
@@ -97,15 +110,11 @@ These can still take data after a 0:
 - Secrets. An encryption key can go while the encrypted disk stays.
 - Another volume that uses the same disk. It is named only for CSI volumes.
 
-Helm may keep a flagged claim (`helm.sh/resource-policy: keep`). Without a provisioner, `Delete` may do nothing. Some drivers delete snapshots too. OpenShift is untested.
+Without a provisioner, `Delete` may do nothing. Some drivers delete snapshots too. OpenShift is untested.
 
-On Linux, 0.2.0 read 5,000 claims, volumes and Pods each in 0.25 seconds and 44 MiB. All lists stay in memory.
+On Linux, 0.2.0 read 5,000 claims, volumes and Pods each in 0.25 seconds and 44 MiB. All lists must fit in memory.
 
-## What is proved
-
-Rattle checks that the rule finds exactly the deletions in the supplied graph. Exit 0 needs all relevant lists and no lost claim. Tests cover reading the cluster, matching owners and printing. All 300 random cases matched Kubernetes 1.38 deletions. [Each promise and what holds it](docs/guarantees.md). Nobody has audited it, and Rattle is a research preview.
-
-## Other tools
+### Other tools
 
 - [topo-impact](https://github.com/spro1/kubectl-topo-impact) maps dependencies and reclaim policies on a dashboard.
 - [can-i-lose-data](https://github.com/mochiwright/can-i-lose-data) shows which accounts could destroy data for good.
@@ -113,9 +122,11 @@ Rattle checks that the rule finds exactly the deletions in the supplied graph. E
 - [Velero](https://velero.io) makes backups and restores them. No preview replaces that.
 - `kubectl delete --dry-run=server` checks a deletion request on the server. It omits dependent storage losses.
 
-## More
+## Documentation
 
 [Guarantees](docs/guarantees.md), [checks before a prune](docs/prune.md), [building and testing](CONTRIBUTING.md), [tests on a throwaway cluster](tests/lab/README.md).
+
+## License
 
 MIT, see [LICENSE](LICENSE). Code of others: [SOURCES.md](SOURCES.md).
 

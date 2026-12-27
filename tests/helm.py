@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import re
 import runpy
 import subprocess
 import sys
@@ -122,6 +123,17 @@ class Command(Files):
     def upgrade(self, code, *args):
         return self.preview(code, "--helm-upgrade", self.old, self.new, *(args or ["--no-hooks"]),
                             stdout=subprocess.PIPE)
+
+    def test_example(self):
+        root = Path(__file__).resolve().parents[1]
+        page = (root / "docs/helm.md").read_text()
+        script, expected = re.search(r"```sh\n(.+?)\n```\s+```text\n(.+?)```", page, re.S).groups()
+        executable, *flags = script.split()
+        self.assertEqual(executable, "./claimloss")
+        run = subprocess.run([PROGRAM, *flags], cwd=root, capture_output=True, text=True, timeout=20)
+        self.assertEqual(run.returncode, 2, run)
+        self.assertEqual(run.stdout, expected)
+        self.assertEqual(run.stderr, "")
 
     def test_direct_and_keep(self):
         out = self.uninstall(0, "--hooks", self.hooks)
