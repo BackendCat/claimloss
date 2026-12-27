@@ -1,6 +1,6 @@
 # Changes
 
-## 0.3.2 - Unreleased
+## 0.3.2 - 2026-12-27
 
 - Warn when removing a Pod can let a terminating volume claim disappear.
 
