@@ -33,11 +33,16 @@ scripts against an existing cluster.
 
 ## Planted faults
 
-For each number 1 through 30 unpack a fresh `git archive HEAD` into an
+For each number 1 through 35 unpack a fresh `git archive HEAD` into an
 empty directory. Run `python3 tests/plant.py DIRECTORY NUMBER` from the
 checkout. Link the same .cache/upstream into each directory. In that copy
 build //:claims for faults 1 through 6 and 13. Require a failed proof in step,
 lost, affected, recorded or verdict. A tool error proves nothing.
+
+Faults 31 through 35 change the Helm reader. Place the unchanged proved
+`claimloss-core` beside the mutated launcher and reader. Run
+`python3 tests/helm.py "$PWD/claimloss"` inside that copy. Require a test
+failure for each change to the keep rules, hooks, binding or status.
 
 For the others build //cli:claimloss and copy its binary to
 claimloss-core beside the mutated launcher. Run

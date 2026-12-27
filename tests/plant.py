@@ -37,6 +37,11 @@ FAULTS = [
     ("cli/src/input.rt", "taken > now", "false"),
     ("cli/src/main.rt", 'input::check_time(text(&raw, "taken")', 'input::check_time(now'),
     ("claimloss", "command = [*engine, args.inventory,", "Path(args.inventory).read_bytes()\n        command = [*engine, args.inventory,"),
+    ("helm_preview.py", 'annotations.get(POLICY, "").strip().lower()', 'annotations.get(POLICY, "")'),
+    ("helm_preview.py", 'keep = annotations.get(POLICY) == "keep"', 'keep = False'),
+    ("helm_preview.py", 'if active:', 'if False:'),
+    ("helm_preview.py", ' and ref.get("uid") == claim["metadata"]["uid"]', ''),
+    ("helm_preview.py", 'return 3 if plan.gaps else result.returncode', 'return result.returncode'),
 ]
 
 if __name__ == "__main__":
