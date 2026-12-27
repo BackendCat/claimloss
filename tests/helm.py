@@ -106,6 +106,157 @@ class Selection(Files):
         self.assertEqual(self.plan(no_hooks=True).roots, {("", "Namespace", "", "lab")})
 
 
+class Command(Files):
+    def preview(self, code, *words, data=None, **kwargs):
+        file = self.write("inventory.json", json.dumps(self.raw) if data is None else data)
+        run = subprocess.run([PROGRAM, "--inventory", file, "-n", "lab", *words], text=True,
+                             stderr=subprocess.PIPE, timeout=20, **kwargs)
+        self.assertEqual(run.returncode, code, (run.stdout, run.stderr))
+        self.assertNotIn("Traceback", run.stderr)
+        return (run.stdout or "") + run.stderr
+
+    def uninstall(self, code, *args, **kwargs):
+        kwargs.setdefault("stdout", subprocess.PIPE)
+        return self.preview(code, "--helm-uninstall", self.old, *(args or ["--no-hooks"]), **kwargs)
+
+    def upgrade(self, code, *args):
+        return self.preview(code, "--helm-upgrade", self.old, self.new, *(args or ["--no-hooks"]),
+                            stdout=subprocess.PIPE)
+
+    def test_direct_and_keep(self):
+        out = self.uninstall(0, "--hooks", self.hooks)
+        self.assertIn("PVC lab/solo stays (stored keep", out)
+        self.assertIn("PV solo stays bound", out)
+        self.assertEqual(out.count("\nPVC "), 2)
+        self.assertEqual(out.count("\nPV "), 2)
+        item(self.raw, PVC)["metadata"]["annotations"][POLICY] = "keep"
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+        out = self.uninstall(2)
+        self.assertIn("PVC lab/solo goes (uninstall target)", out)
+        self.assertIn("PV solo goes, disk deletion requested", out)
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "shared")))
+        out = self.uninstall(1)
+        self.assertIn("PV shared stays released, disk stays", out)
+
+    def test_keep_is_not_gc_protection(self):
+        # The kept PVC has one owner. The other PVC has two.
+        self.old.write_text(OLD.replace("name: b", "name: a"))
+        out = self.uninstall(2)
+        self.assertIn("PVC lab/solo goes with its only owner ConfigMap/lab/a", out)
+        self.assertIn("PVC lab/shared stays", out)
+        self.assertIn("stored keep", out)
+        self.old.write_text(OLD + "---\n" + json.dumps(obj("Namespace", "lab", "")))
+        out = self.uninstall(2)
+        self.assertIn("PVC lab/solo goes with Namespace/lab", out)
+
+    def test_upgrade_reads_live_policy_and_zero_targets(self):
+        self.assertIn("PVC lab/solo goes (dropped on upgrade)", self.upgrade(2))
+        meta = item(self.raw, PVC)["metadata"]
+        meta["annotations"][POLICY] = "keep"
+        self.assertIn("PVC lab/solo stays (live keep", self.upgrade(0))
+        del meta["annotations"]
+        self.assertIn("Live keep unknown", self.upgrade(3))
+        self.new.write_text(OLD)
+        self.assertIn("still in the upgrade", self.upgrade(0))
+        self.raw["lists"][0]["metadata"]["continue"] = "cut"
+        self.assertIn("Unfinished list", self.upgrade(3))
+
+    def test_hooks(self):
+        self.assertIn("Hook list missing", self.uninstall(3, "--max-age", "1"))
+        self.hooks.write_text(HOOK)
+        out = self.uninstall(3, "--hooks", self.hooks)
+        self.assertIn("post-delete", out)
+        self.assertIn("PVC lab/solo unknown", out)
+        self.assertIn("PVC lab/solo goes", self.upgrade(2, "--hooks", self.hooks))
+        self.hooks.write_text(HOOK.replace("post-delete", "pre-upgrade"))
+        self.assertIn("pre-upgrade", self.upgrade(3, "--hooks", self.hooks))
+        self.old.write_text(OLD + "---\n" + HOOK.replace("Job", "PersistentVolumeClaim"))
+        self.uninstall(0)
+
+    def stateful(self, policy):
+        sts = obj("StatefulSet", "db", version="apps/v1",
+                  spec=dict(replicas=2, volumeClaimTemplates=[{"metadata": {"name": "data"}}],
+                            persistentVolumeClaimRetentionPolicy=dict(whenDeleted=policy, whenScaled="Delete")))
+        sts["metadata"]["annotations"] = {}
+        self.raw["lists"].append(resources("statefulsets", sts))
+        self.raw["expected"].append("apps/v1/statefulsets")
+        claim = item(self.raw, PVC)
+        claim["metadata"].update(name="data-db-0", ownerReferences=[])
+        item(self.raw, PV)["spec"]["claimRef"] = ref(claim)
+        self.old.write_text(json.dumps(sts))
+        return sts, claim
+
+    def test_templates(self):
+        sts, claim = self.stateful("Retain")
+        out = self.uninstall(0)
+        self.assertIn("PVC lab/data-db-0 stays", out)
+        self.assertIn("whenDeleted Retain, whenScaled Delete", out)
+        sts["spec"]["persistentVolumeClaimRetentionPolicy"]["whenDeleted"] = "Delete"
+        self.assertIn("no matching owner UID", self.uninstall(3))
+        claim["metadata"]["ownerReferences"] = [ref(sts)]
+        out = self.uninstall(2)
+        self.assertIn("whenDeleted Delete", out)
+        self.assertIn("owner UID matches", out)
+        self.assertIn("goes with its only owner StatefulSet/lab/db", out)
+        self.assertIn("PVC lab/data-db-0 goes", self.upgrade(2))
+        self.new.write_text(json.dumps(sts).replace('"replicas": 2', '"replicas": 1'))
+        self.assertIn("whenScaled Delete", self.upgrade(3))
+        claim["metadata"]["ownerReferences"][0]["uid"] = "stale"
+        self.assertIn("PVC lab/data-db-0 unknown", self.uninstall(3))
+
+    def test_uncertain_storage(self):
+        self.old.write_text(json.dumps(obj("PersistentVolume", "solo", "")))
+        self.assertIn("PV solo goes under the deletion rule, disk unknown", self.uninstall(3))
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+        item(self.raw, PV)["spec"]["claimRef"]["uid"] = "old"
+        self.assertIn("PV solo unknown", self.uninstall(3))
+        item(self.raw, PV)["spec"]["claimRef"] = ref(item(self.raw, PVC))
+        for volume in page(self.raw, PV)["items"]:
+            volume["spec"]["csi"] = dict(driver="example", volumeHandle="same")
+        out = self.uninstall(3)
+        self.assertEqual(out.count("shared CSI disk"), 2)
+        self.assertNotIn("disk stays", out)
+
+    def test_files(self):
+        self.uninstall(3, data='{"lists":[], "lists":[]}')
+        self.old.write_text("kind: [CANARY")
+        self.assertNotIn("CANARY", self.uninstall(3))
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "absent")))
+        self.assertIn("Missing live", self.uninstall(3))
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+        out = self.uninstall(3, "--no-hooks", "--max-age", "10")
+        self.assertIn("PVC lab/solo goes", out)
+        self.assertIn("Missing or invalid taken", out)
+        if Path("/dev/full").exists():
+            with open("/dev/full", "w") as full:
+                self.uninstall(3, stdout=full)
+
+    def test_missing_policy_and_empty_upgrade(self):
+        self.new.write_text("")
+        self.assertIn("empty render", self.upgrade(3))
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+        pv = item(self.raw, PV)
+        del pv["spec"]["persistentVolumeReclaimPolicy"]
+        self.assertIn("PV solo unknown", self.uninstall(3))
+        pv["spec"]["persistentVolumeReclaimPolicy"] = "Recycle"
+        self.assertIn("scrubbed", self.uninstall(3))
+
+    def test_truncated_engine_output(self):
+        for code, output in [(0, ""), (1, "LOSS. Claims that go: 1.\n"), (2, "LOSS. Claims that go: 0.\n")]:
+            with self.assertRaises(ValueError):
+                HELM["losses"](subprocess.CompletedProcess([], code, stdout=output))
+
+    def test_usage_cannot_start_live_mode(self):
+        helm = ["--helm-uninstall", self.old]
+        for words in [helm, [*helm, "-n", "lab"], ["--hooks", self.hooks, "ns/lab"],
+                      ["--inventory", self.old, "-n", "lab", *helm, "--helm-upgrade", self.old, self.new],
+                      ["--inventory", self.old, "-n", "lab", *helm, "ns/lab"],
+                      ["--inventory", self.old, "-n", "lab", *helm, "--hooks", self.hooks, "--no-hooks"]]:
+            run = subprocess.run([PROGRAM, *words], capture_output=True, timeout=10)
+            self.assertEqual(run.returncode, 64, run)
+
+
+
 if __name__ == "__main__":
     PROGRAM = sys.argv.pop(1)
     unittest.main()

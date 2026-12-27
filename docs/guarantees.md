@@ -12,6 +12,7 @@ A claim is a PersistentVolumeClaim (PVC), a volume is a PersistentVolume (PV). A
 | Each required list needs a revision, closed pages, matching count and nonempty UIDs | proof | `discovery_size`, `every_kind`, `each_uid` |
 | An object that stays even if all hidden owners go also stays in the full graph. The proof takes the match between the two graphs for granted | proof | [scoped_clear](../proofs/Scope.antt) |
 | The exporter records whether the live Helm policy equals `keep` and selects only names from claim templates | tests | test_helm_projection in [check.py](../tests/check.py) |
+| Helm previews require saved files. Stored keep governs uninstall and live keep governs upgrade drops. Hooks and incomplete evidence can force exit 3 | tests | [selection and installed command](../tests/helm.py) |
 | Good inventories get both kinds of answer. A wrong name or a cut list never gives 0 | tests | [test_roots, test_incomplete, test_pagination](../tests/check.py) |
 | With `--max-age`, only a valid UTC collection start within the requested interval can give 0 | tests | [test_age_boundary, test_age_requires_export_time, test_age_and_losses](../tests/check.py) |
 | In both `--prune` folders, only an explicit `-n` supplies a missing namespace for a namespaced kind. Cluster objects stay unqualified | tests | test_prune_namespace in [offline](../tests/check.py) and [live](../tests/live.py) checks |

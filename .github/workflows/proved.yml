@@ -82,6 +82,8 @@ jobs:
           python3 tests/package.py
           tar -xf ".scratch/release/claimloss-$VERSION-linux-x86_64.tar.gz" -C "$RUNNER_TEMP"
           python3 tests/check.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" -v
+          python3 -m pip install PyYAML==6.0.3
+          python3 tests/helm.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" -v
           python3 tests/live.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" -v
           python3 tests/history.py "$RUNNER_TEMP/claimloss-$VERSION-linux-x86_64/claimloss" 50
 

@@ -7,7 +7,7 @@ inventories, configurations or credentials to a report.
 
 ## Build and check
 
-Use x86_64 Linux, Python 3.10+, Bash, GNU tools and Bazelisk as bazel.
+Use x86_64 Linux, Python 3.10+ with PyYAML 6, Bash, GNU tools and Bazelisk as bazel.
 Install [Rattle](https://github.com/BackendCat/rattle-prebuilt#on-your-computer)
 at 3237c1496bb7566637d2bacf51c67d8c984d4e56 in .cache/upstream with
 its compiler at rattle/build/rattle. The readers are included here.
@@ -21,12 +21,13 @@ python3 tests/package.py
 tar -xf .scratch/release/claimloss-0.3.2-linux-x86_64.tar.gz -C .scratch
 program=$PWD/.scratch/claimloss-0.3.2-linux-x86_64/claimloss
 python3 tests/check.py "$program" -v
+python3 tests/helm.py "$program" -v
 python3 tests/live.py "$program" -v
 python3 tests/history.py "$program" 265
 ```
 
 The target //cli:claimloss supplies claimloss-core. Keep it beside the
-launcher and inventory. Its internal arguments can change. See the
+launcher, helm_preview.py and inventory. Its internal arguments can change. See the
 [disposable lab](tests/lab/README.md) for live checks. Never run those
 scripts against an existing cluster.
 

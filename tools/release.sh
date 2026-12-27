@@ -16,6 +16,7 @@ stage=$(mktemp -d .scratch/package.XXXXXXXX)
 mkdir "$stage/$name"
 install -m755 "$program" "$stage/$name/claimloss-core"
 install -m755 claimloss inventory "$stage/$name/"
+install -m644 helm_preview.py "$stage/$name/"
 ln -s claimloss "$stage/$name/kubectl-claimloss"
 install -m644 LICENSE SOURCES.md CHANGELOG.md examples/monitoring.json "$stage/$name/"
 # Point source links outside this binary distribution at the same release.

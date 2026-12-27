@@ -32,7 +32,7 @@ class Parser(argparse.ArgumentParser):
 
 def arguments():
     parser = Parser(prog="claimloss", allow_abbrev=False,
-                    usage="claimloss [OPTIONS] (KIND/NAME ... | KIND NAME ... | KIND -l SELECTOR | KIND --all | -f FILE)",
+                    usage="claimloss [OPTIONS] (KIND/NAME ... | KIND NAME ... | KIND -l SELECTOR | KIND --all | -f FILE | --helm-uninstall FILE | --helm-upgrade OLD NEW)",
                     description="Say which volumes and snapshots a kubectl delete would take along. It deletes nothing.",
                     epilog="0 none goes, 1 loss but no disk set to Delete, 2 a disk set to Delete, 3 unknown, "
                            "4 only emptyDir files, 64 usage.")
@@ -48,6 +48,12 @@ def arguments():
                         help="require --inventory collection to have started within this many whole UTC seconds")
     parser.add_argument("--prune", nargs=2, metavar=("BEFORE", "AFTER"),
                         help="take what the folder BEFORE has and AFTER has not")
+    parser.add_argument("--helm-uninstall", action="append", metavar="MANIFEST",
+                        help="preview Helm 3.19.2 background removal from saved files (requires --inventory and -n)")
+    parser.add_argument("--helm-upgrade", action="append", nargs=2, metavar=("OLD", "NEW"),
+                        help="preview Helm drops between installed and proposed manifests (requires --inventory and -n)")
+    parser.add_argument("--hooks", action="append", metavar="FILE", help="saved hooks for this Helm operation")
+    parser.add_argument("--no-hooks", action="store_true", help="preview a Helm operation with hooks disabled")
     parser.add_argument("targets", nargs="*", metavar="KIND/NAME")
     args = parser.parse_intermixed_args()
 
@@ -58,7 +64,16 @@ def arguments():
     named = bool(args.targets) and (all(slashed) or not any(slashed) and len(args.targets) > 1)
     kind = len(args.targets) == 1 and not slashed[0]
     ways = [named, kind and args.selector is not None, kind and args.all, bool(args.filename), args.prune is not None]
-    if sum(ways) != 1 or args.targets and not (named or kind) or not kind and (args.selector is not None or args.all):
+    helm = args.helm_uninstall or args.helm_upgrade
+    if helm:
+        if (len(helm) != 1 or args.helm_uninstall and args.helm_upgrade or args.targets or any(ways)
+                or args.recursive or args.selector or args.all or args.context or not args.inventory or not args.namespace):
+            parser.error("choose one Helm operation with --inventory FILE and -n NAMESPACE")
+        if args.hooks and (len(args.hooks) != 1 or args.no_hooks):
+            parser.error("use --hooks FILE or --no-hooks once")
+    elif args.hooks or args.no_hooks:
+        parser.error("hook options require a Helm operation")
+    elif sum(ways) != 1 or args.targets and not (named or kind) or not kind and (args.selector is not None or args.all):
         parser.error("name what you would delete: KIND/NAME, KIND NAME, KIND -l SELECTOR, KIND --all or -f FILE")
     if args.recursive and not args.filename:
         parser.error("-R belongs to -f")
@@ -97,6 +112,9 @@ def main():
             targets = [targets[0] + "/" + name for name in targets[1:]]
         if args.max_age is not None:
             engine[1:1] = ["--taken-between", *window(args.max_age)]
+        if args.helm_uninstall or args.helm_upgrade:
+            preview = runpy.run_path(str(HERE / "helm_preview.py"))
+            return preview["run"](args, engine)
         command = [*engine, args.inventory, args.namespace or "", *targets]
         os.execv(command[0], command)
 

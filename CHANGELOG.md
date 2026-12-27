@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Preview Helm 3.19.2 background deletion with `--helm-uninstall` or
+  `--helm-upgrade`, a saved inventory, the release namespace and rendered
+  files. These options need PyYAML 6. They report kept claims too. Include
+  hooks or expect exit 3 unless the operation disables them.
+
 - Saved inventories record the live Helm keep decision and StatefulSet
   template names, replica count and starting ordinal. Other annotations
   and template contents stay out of the file.
