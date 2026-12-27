@@ -16,10 +16,10 @@ Use a clean checkout for packaging.
 ```sh
 bazel build //...
 bazel test //:laws //third_party/coilson:coilson_test
-tools/release.sh 0.3.1 bazel-bin/cli/claimloss
+tools/release.sh 0.3.2 bazel-bin/cli/claimloss
 python3 tests/package.py
-tar -xf .scratch/release/claimloss-0.3.1-linux-x86_64.tar.gz -C .scratch
-program=$PWD/.scratch/claimloss-0.3.1-linux-x86_64/claimloss
+tar -xf .scratch/release/claimloss-0.3.2-linux-x86_64.tar.gz -C .scratch
+program=$PWD/.scratch/claimloss-0.3.2-linux-x86_64/claimloss
 python3 tests/check.py "$program" -v
 python3 tests/live.py "$program" -v
 python3 tests/history.py "$program" 265
@@ -51,5 +51,5 @@ attests archives and creates a draft only for a matching version tag.
 The manual archive has the plugin link. Krew rejects tar symlinks, so
 the generated claimloss.yaml names the separate -krew.tar.gz built
 without it. In an empty KREW_ROOT test the manifest with
-`kubectl krew install --no-update-index --manifest=claimloss.yaml --archive=claimloss-0.3.1-linux-x86_64-krew.tar.gz`.
+`kubectl krew install --no-update-index --manifest=claimloss.yaml --archive=claimloss-0.3.2-linux-x86_64-krew.tar.gz`.
 Review the URL and checksum before any index submission.

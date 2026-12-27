@@ -1,6 +1,8 @@
 # Changes
 
-## Unreleased
+## 0.3.2 - Unreleased
+
+- Warn when removing a Pod can let a terminating volume claim disappear.
 
 - Include memory-backed `emptyDir` volumes in the preview. Losing only these files used to give exit 0 instead of 4. Collect a fresh inventory to include them.
 

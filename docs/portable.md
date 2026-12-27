@@ -6,11 +6,11 @@ A release may have only the proved archive.
 
 | System | File |
 | --- | --- |
-| x86-64-v3 Linux (proved) | `claimloss-0.3.1-linux-x86_64.tar.gz` |
-| Apple silicon | `claimloss-0.3.1-macos-arm64-unproved.tar.gz` |
-| Intel Mac | `claimloss-0.3.1-macos-x86_64-unproved.tar.gz` |
-| Linux ARM64 | `claimloss-0.3.1-linux-arm64-unproved.tar.gz` |
-| Older x86-64 Linux | `claimloss-0.3.1-linux-x86_64-old-unproved.tar.gz` |
+| x86-64-v3 Linux (proved) | `claimloss-0.3.2-linux-x86_64.tar.gz` |
+| Apple silicon | `claimloss-0.3.2-macos-arm64-unproved.tar.gz` |
+| Intel Mac | `claimloss-0.3.2-macos-x86_64-unproved.tar.gz` |
+| Linux ARM64 | `claimloss-0.3.2-linux-arm64-unproved.tar.gz` |
+| Older x86-64 Linux | `claimloss-0.3.2-linux-x86_64-old-unproved.tar.gz` |
 
 ## Download and check
 
@@ -24,14 +24,14 @@ or `x86_64` on Intel or under Rosetta. On Linux set `platform` to
 
 ```sh
 platform=macos-$(uname -m)
-name=claimloss-0.3.1-$platform-unproved
+name=claimloss-0.3.2-$platform-unproved
 file=$name.tar.gz
-url=https://github.com/BackendCat/claimloss/releases/download/v0.3.1
+url=https://github.com/BackendCat/claimloss/releases/download/v0.3.2
 curl -fLO "$url/$file" &&
   curl -fLO "$url/$file.sha256" &&
   shasum -a 256 -c "$file.sha256" &&
   gh attestation verify "$file" --repo BackendCat/claimloss \
-    --source-ref refs/tags/v0.3.1 \
+    --source-ref refs/tags/v0.3.2 \
     --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml &&
   tar -xzf "$file" &&
   cd "./$name" &&

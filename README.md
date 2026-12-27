@@ -32,7 +32,7 @@ The proved build is for x86-64-v3 Linux.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 [Set `file`](docs/portable.md#download-and-check), run `gh auth login`, then
-`gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.3.1 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/claimloss --source-ref refs/tags/v0.3.2 --signer-workflow BackendCat/claimloss/.github/workflows/unproved.yml`.
 
 ### Proved build
 
@@ -40,10 +40,10 @@ Python 3.10+. Live checks need kubectl. Expect status 2 for this example.
 
 <!-- script -->
 ```sh
-curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.3.1/claimloss-0.3.1-linux-x86_64.tar.gz{,.sha256}" &&
-  sha256sum -c claimloss-0.3.1-linux-x86_64.tar.gz.sha256 &&
-  tar -xf claimloss-0.3.1-linux-x86_64.tar.gz &&
-  cd ./claimloss-0.3.1-linux-x86_64 &&
+curl -fLO "https://github.com/BackendCat/claimloss/releases/download/v0.3.2/claimloss-0.3.2-linux-x86_64.tar.gz{,.sha256}" &&
+  sha256sum -c claimloss-0.3.2-linux-x86_64.tar.gz.sha256 &&
+  tar -xf claimloss-0.3.2-linux-x86_64.tar.gz &&
+  cd ./claimloss-0.3.2-linux-x86_64 &&
   ./claimloss --inventory monitoring.json namespace monitoring
 ```
 <!-- status 2 -->
