@@ -12,8 +12,9 @@ verified Linux amd64 programs beside the scripts.
 
 * etcd from etcd-io/etcd v3.6.6
 * kubectl, kube-apiserver and kube-controller-manager of the same version.
-  For example, use https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/
-  and compare each file with its .sha256. Repeat in fresh labs for
+  For example, append each program name to
+  `https://dl.k8s.io/release/v1.38.0/bin/linux/amd64/` to get its download URL.
+  Append `.sha256` to that URL to check the file. Repeat in fresh labs for
   1.33.13, 1.34.13, 1.35.12, 1.36.8 and 1.37.4.
 * For the snapshot run include snapshot-controller from
   registry.k8s.io/sig-storage/snapshot-controller:v8.4.0 and
