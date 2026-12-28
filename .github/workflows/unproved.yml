@@ -16,7 +16,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable/reference@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
+      - uses: BackendCat/rattle-prebuilt/portable/reference@4da4f59021aafcf158228d0c863ab606905a258f
         with:
           token: ${{ github.token }}
 
@@ -32,7 +32,7 @@ jobs:
       contents: read
     steps:
       - id: record
-        uses: BackendCat/rattle-prebuilt/portable@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
+        uses: BackendCat/rattle-prebuilt/portable@4da4f59021aafcf158228d0c863ab606905a258f
         with:
           app: claimloss
 
@@ -55,7 +55,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: BackendCat/rattle-prebuilt/portable@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
+      - uses: BackendCat/rattle-prebuilt/portable@4da4f59021aafcf158228d0c863ab606905a258f
         with:
           app: claimloss
           answers: ${{ needs.answers.outputs.answers }}
@@ -73,7 +73,7 @@ jobs:
       digest: ${{ steps.check.outputs.digest }}
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
+        uses: BackendCat/rattle-prebuilt/portable/gate@4da4f59021aafcf158228d0c863ab606905a258f
         with:
           name: claimloss
           answers: ${{ needs.answers.outputs.answers }}
@@ -90,7 +90,7 @@ jobs:
       contents: write
     steps:
       - id: check
-        uses: BackendCat/rattle-prebuilt/portable/gate@d659636e0ac3d153a9e726d05bb61c16e03cdcf0
+        uses: BackendCat/rattle-prebuilt/portable/gate@4da4f59021aafcf158228d0c863ab606905a258f
         with:
           name: claimloss
           answers: ${{ needs.answers.outputs.answers }}
