@@ -185,6 +185,14 @@ class Command(Files):
         self.old.write_text(OLD + "---\n" + HOOK.replace("Job", "PersistentVolumeClaim"))
         self.uninstall(0)
 
+    def test_empty_yaml_documents_between_objects(self):
+        manifest = OLD.replace("name: b", "name: a")
+        self.old.write_text(manifest.replace("---", "---\n---", 2) + "---\n# no more resources\n---\nnull\n")
+
+        out = self.uninstall(2)
+
+        self.assertIn("PVC lab/solo goes with its only owner ConfigMap/lab/a", out)
+
     def test_no_ordinary_manifest(self):
         self.old.write_text("")
         self.hooks.write_text(HOOK)

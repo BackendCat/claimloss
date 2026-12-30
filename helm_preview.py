@@ -39,7 +39,9 @@ def documents(path):
             return unique(self.construct_pairs(node, deep=deep))
 
     try:
-        return list(yaml.load_all(Path(path).read_bytes(), Loader))
+        stream = yaml.load_all(Path(path).read_bytes(), Loader)
+        # Helm skips these too. A template can render to nothing, a comment or null.
+        return [obj for obj in stream if obj is not None]
     except (yaml.YAMLError, ValueError, TypeError, OverflowError, RecursionError):
         raise ValueError("Invalid, duplicate or unsupported YAML in Helm input.") from None
 
