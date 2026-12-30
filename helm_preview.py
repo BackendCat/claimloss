@@ -105,7 +105,8 @@ class Plan:
         regular = {}
         for obj in documents(path):
             meta = obj["metadata"]
-            annotations = meta.get("annotations", {})
+            # A blank block in a chart renders as null.
+            annotations = meta.get("annotations") or {}
             if HOOK in annotations:
                 events = {e.strip().lower() for e in annotations[HOOK].split(",")}
                 active = {"pre-" + event, "post-" + event} & events if event else set()
@@ -169,7 +170,7 @@ class Plan:
                     self.check_scale(live, after[key], key)
                 continue
             if new is None:
-                annotations = obj["metadata"].get("annotations", {})
+                annotations = obj["metadata"].get("annotations") or {}
                 keep = annotations.get(POLICY, "").strip().lower() == "keep"
                 if POLICY in annotations and not keep:
                     self.gaps.append("Unrecognised release policy on " + label(key) + ".")

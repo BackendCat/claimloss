@@ -150,6 +150,15 @@ class Command(Files):
         out = self.uninstall(1)
         self.assertIn("PV shared stays released, disk stays", out)
 
+    def test_blank_annotations(self):
+        self.old.write_text(json.dumps(obj("PersistentVolumeClaim", "solo")))
+        blank = "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: b\n  annotations:\n"
+        self.old.write_text(self.old.read_text() + "\n---\n" + blank)
+        self.new.write_text(blank)
+
+        for out in (self.uninstall(2), self.upgrade(2)):
+            self.assertRegex(out, r"PVC lab/solo goes \((uninstall target|dropped on upgrade)\)")
+
     def test_keep_is_not_gc_protection(self):
         # The kept PVC has one owner. The other PVC has two.
         self.old.write_text(OLD.replace("name: b", "name: a"))
